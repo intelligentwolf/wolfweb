@@ -1,7 +1,7 @@
 //! Bringing your things over from other browsers.
 //!
 //! Chromium-family browsers (Vivaldi, Chrome, Chromium, Brave, Edge, Opera) are read here, in Rust: bookmarks,
-//! history and the list of installed Web Store extensions. The WolfWeb extension's import page fetches this data
+//! history, the list of installed Web Store extensions and the pinned tabs of the last session (session.rs). The WolfWeb extension's import page fetches this data
 //! from wolfweb://app/api/import/… and writes it into WolfWeb through Chrome's own bookmarks and history APIs.
 //! Passwords are not read here: you export them from the other browser as a CSV file and import that file in
 //! WolfWeb's password manager (chrome://password-manager/settings → Import), so they never pass through WolfWeb's
@@ -9,6 +9,7 @@
 
 mod chromium;
 mod pending;
+mod session;
 
 pub use pending::apply as apply_pending_history;
 
@@ -25,7 +26,7 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
     let sources = chromium::detect();
     match cmd {
         "import/sources" => Reply::json(&json!({ "ok": true, "sources": sources })),
-        "import/bookmarks" | "import/history" | "import/extensions" => {
+        "import/bookmarks" | "import/history" | "import/extensions" | "import/pinned-tabs" => {
             // Only a profile WolfWeb found itself can be read — the page can't point us at an arbitrary path.
             let Some(source) = param(params, "source").and_then(|key| sources.iter().find(|s| s.key == key)) else {
                 return Reply::error(404, "That browser profile wasn't found. Refresh the list and try again.");
@@ -39,6 +40,10 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
                         let root = crate::profile::root_dir().map_err(|e| e.to_string())?;
                         pending::stage(&root, &h).map(|n| json!({ "ok": true, "staged": n }))
                     })
+                }
+                // The pages only: the import page pins them through the extension (pinned.js adopt()).
+                "import/pinned-tabs" => {
+                    session::pinned_tabs(std::path::Path::new(&source.key)).map(|t| json!({ "ok": true, "tabs": t }))
                 }
                 _ => chromium::extensions(source).map(|e| json!({ "ok": true, "extensions": e })),
             };

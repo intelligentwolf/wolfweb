@@ -1,27 +1,38 @@
-// Pinned tabs, remembered between runs: WolfWeb keeps the list of pinned tabs (chrome.storage.local "pinnedTabs")
-// and pins them again in the first window each time WolfWeb starts, whatever the startup setting — the home page
-// or the last session (WolfWeb's Rust side doesn't know which tabs are pinned; only the tabs API does).
+// Pinned tabs are kept for good: WolfWeb keeps the list of pinned tabs (chrome.storage.local "pinnedTabs") and pins
+// them again in the first window each time WolfWeb starts, whatever the startup setting — the home page or the last
+// session (WolfWeb's Rust side doesn't know which tabs are pinned; only the tabs API does).
 //
-// The list only loses a page when the user takes it off: unpins it, closes the pinned tab, or the pinned tab moves to
-// another address (the new address replaces the old one). Everything else — a start that's slow to bring tabs back,
-// a window that never showed, quitting (chrome.tabs.onRemoved's removeInfo.isWindowClosing) — can't shorten it:
-// pages on the list that aren't open now are kept, after the pinned tabs that are, in their old order.
+// Each pinned tab is remembered by the page it was PINNED ON (its home), not by wherever it has wandered since. Seen on
+// Paul's profile (9 Nov 2026): the list stored each tab's current address, so a pinned tab that had moved on to a
+// sign-in page, a comment thread or a redirect came back there, and the address it had passed through stayed on the
+// list as a page "not open now" — each start added another pinned tab (6 pinned tabs grew to 10 in two starts, two of
+// them Microsoft sign-in pages). Where the tab last was is kept beside it ("pinnedLast", home → last address) only so
+// that a tab the last session reopened at that page is recognised and pinned, not opened a second time.
+//
+// The list only loses a page when the user UNPINS it. Closing a pinned tab, quitting, a start that's slow to bring
+// tabs back, a window that never showed: none of them shortens it — a pinned tab that isn't open is opened again at the
+// next start. Pages on the list that aren't open now are kept, after the pinned tabs that are, in their old order.
 //
 // - Restoring runs once per browser start (chrome.storage.session is cleared when the browser restarts; the service
 //   worker itself can stop and start again in the middle of a session). Until it has, nothing is saved.
-// - Which pinned tab shows which page is kept in chrome.storage.session too ("pinnedKnown", tab id → address), so a
-//   pinned tab closed after the worker restarted is still taken off the list.
-// - A page already open in that window (e.g. brought back by "Continue where you left off") is pinned rather than
-//   opened twice. Private (incognito) tabs are never remembered.
+// - Which pinned tab has which home is kept in chrome.storage.session ("pinnedKnown", tab id → home), so an unpin after
+//   the worker restarted still takes the right page off the list.
+// - Private (incognito) tabs are never remembered.
+// - adopt(urls) pins pages brought in from another browser (import.html, Vivaldi's pinned tabs) and adds them to the
+//   list; a page whose site already has a pinned tab here is left out, so nothing comes in twice.
 // eslint-disable-next-line no-unused-vars
 const WOLFWEB_PINNED = (() => {
   const SAVE_DELAY_MS = 500;
+  // How long after an "unpinned" event the tab must still be open to count as unpinned (see listen()). Chromium sends
+  // the tab's onRemoved straight after; 1 s leaves room for a busy worker.
+  const UNPIN_CHECK_MS = 1000;
   let saveTimer = null;
-  let removedSoon = []; // addresses the user took off since the last save
+  let removedSoon = []; // homes the user unpinned since the last save
   let queue = Promise.resolve(); // storage updates, one at a time
 
   const serially = (job) => (queue = queue.then(job, job));
   const urlOf = (t) => t.pendingUrl || t.url || "";
+  const strings = (v) => (Array.isArray(v) ? v : []).filter((u) => typeof u === "string" && u);
 
   async function restored() {
     const { pinnedRestored } = await chrome.storage.session.get({ pinnedRestored: false });
@@ -54,7 +65,7 @@ const WOLFWEB_PINNED = (() => {
     return out;
   }
 
-  /** The open pinned tabs in order, then the saved pages that aren't open, in their saved order. */
+  /** The open pinned tabs' homes in order, then the saved homes that aren't open, in their saved order. */
   function merge(open, saved) {
     return open.concat(without(saved, open));
   }
@@ -69,12 +80,26 @@ const WOLFWEB_PINNED = (() => {
         try {
           if (!(await restored())) return; // the list from last time hasn't been put back yet
           const tabs = await currentTabs();
-          const { pinnedTabs } = await chrome.storage.local.get({ pinnedTabs: [] });
-          const saved = without(Array.isArray(pinnedTabs) ? pinnedTabs : [], gone);
-          const known = {};
-          for (const t of tabs) known[t.id] = urlOf(t);
-          await chrome.storage.local.set({ pinnedTabs: merge(tabs.map(urlOf), saved) });
-          await chrome.storage.session.set({ pinnedKnown: known });
+          const { pinnedTabs, pinnedLast } = await chrome.storage.local.get({ pinnedTabs: [], pinnedLast: {} });
+          const saved = without(strings(pinnedTabs), gone);
+          const known = await getKnown();
+          const nowKnown = {};
+          const last = {};
+          for (const t of tabs) {
+            // A pinned tab with no home yet (pinned while the worker was stopped) has its address now as its home.
+            const home = known[t.id] || urlOf(t);
+            nowKnown[t.id] = home;
+            last[home] = urlOf(t);
+          }
+          const list = merge(tabs.map((t) => nowKnown[t.id]), saved);
+          // Where each closed pinned tab last was is kept until it's unpinned; homes no longer on the list are dropped.
+          const keepLast = {};
+          for (const home of list) {
+            if (last[home]) keepLast[home] = last[home];
+            else if (pinnedLast && typeof pinnedLast[home] === "string") keepLast[home] = pinnedLast[home];
+          }
+          await chrome.storage.local.set({ pinnedTabs: list, pinnedLast: keepLast });
+          await chrome.storage.session.set({ pinnedKnown: nowKnown });
         } catch (e) {
           console.error("WolfWeb pinned tabs:", e);
         }
@@ -100,54 +125,130 @@ const WOLFWEB_PINNED = (() => {
     });
   }
 
+  /**
+   * Pin `homes` in window `w` from index `at` on: a tab already open there at the home or at its last address is
+   * pinned where it is, otherwise the home opens as a new pinned tab. Records each tab's home in `known`.
+   */
+  async function pinInto(w, homes, last, known, at) {
+    const taken = new Set(Object.keys(known).map(Number));
+    let index = at;
+    for (const home of homes) {
+      const was = last[home];
+      const open = w.tabs.find((t) => !taken.has(t.id) && (urlOf(t) === home || (was && urlOf(t) === was)));
+      let id;
+      if (open) {
+        id = open.id;
+        await chrome.tabs.update(id, { pinned: true });
+        await chrome.tabs.move(id, { index });
+      } else {
+        id = (await chrome.tabs.create({ windowId: w.id, url: home, pinned: true, index, active: false })).id;
+      }
+      taken.add(id);
+      known[id] = home;
+      index += 1;
+    }
+  }
+
   /** Put last run's pinned tabs back (once per browser start). */
   function restore() {
     return serially(async () => {
       if (await restored()) return;
-      const { pinnedTabs } = await chrome.storage.local.get({ pinnedTabs: [] });
-      const saved = (Array.isArray(pinnedTabs) ? pinnedTabs : []).filter((u) => typeof u === "string" && u);
-      if (saved.length) {
-        const w = await firstWindow();
-        const taken = new Set();
-        for (let i = 0; i < saved.length; i++) {
-          const open = w.tabs.find((t) => !taken.has(t.id) && urlOf(t) === saved[i]);
-          if (open) {
-            taken.add(open.id);
-            await chrome.tabs.update(open.id, { pinned: true });
-            await chrome.tabs.move(open.id, { index: i });
-          } else {
-            const t = await chrome.tabs.create({ windowId: w.id, url: saved[i], pinned: true, index: i, active: false });
-            taken.add(t.id);
-          }
-        }
-      }
-      await chrome.storage.session.set({ pinnedRestored: true });
+      const { pinnedTabs, pinnedLast } = await chrome.storage.local.get({ pinnedTabs: [], pinnedLast: {} });
+      const saved = strings(pinnedTabs);
+      const known = {};
+      if (saved.length) await pinInto(await firstWindow(), saved, pinnedLast || {}, known, 0);
+      await chrome.storage.session.set({ pinnedKnown: known, pinnedRestored: true });
     }).then(() => saveSoon());
+  }
+
+  /** The site of an address ("https://example.com:8443"), or "" for one that has none. */
+  function siteOf(url) {
+    try {
+      const u = new URL(url);
+      return /^https?:$/.test(u.protocol) ? u.origin : "";
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Pin pages brought in from another browser, after the pinned tabs already here, and keep them on the list. Pages
+   * whose site already has a pinned tab here, and repeats, are left out. → { added, skipped }.
+   */
+  function adopt(urls) {
+    return serially(async () => {
+      const { pinnedTabs } = await chrome.storage.local.get({ pinnedTabs: [] });
+      const known = await getKnown();
+      const here = new Set([...strings(pinnedTabs), ...Object.values(known)].map(siteOf).filter(Boolean));
+      const seen = new Set();
+      const fresh = [];
+      let skipped = 0;
+      for (const u of strings(urls)) {
+        const site = siteOf(u);
+        if (!site || seen.has(u) || here.has(site)) {
+          skipped += 1;
+          continue;
+        }
+        seen.add(u);
+        fresh.push(u);
+      }
+      if (fresh.length) {
+        const w = await firstWindow();
+        const pinnedNow = w.tabs.filter((t) => t.pinned).length;
+        await pinInto(w, fresh, {}, known, pinnedNow);
+        await chrome.storage.session.set({ pinnedKnown: known });
+        await chrome.storage.local.set({ pinnedTabs: merge(strings(pinnedTabs), fresh) });
+      }
+      return { added: fresh.length, skipped };
+    }).finally(() => saveSoon());
+  }
+
+  /** The user really unpinned tab `id` (it's still open and not pinned): its home comes off the list. */
+  function confirmUnpin(id, home) {
+    chrome.tabs.get(id).then(
+      (t) => {
+        if (t.pinned) return; // pinned again meanwhile
+        serially(async () => {
+          const known = await getKnown();
+          delete known[id];
+          await chrome.storage.session.set({ pinnedKnown: known });
+        }).then(() => saveSoon([home]));
+      },
+      () => {}, // closed, not unpinned: it stays on the list
+    );
   }
 
   function listen() {
     chrome.tabs.onUpdated.addListener((id, change, tab) => {
       if (tab.incognito) return;
       if (change.pinned === false) {
-        // Unpinned: off the list (the address it had while pinned, if known).
-        getKnown().then((known) => saveSoon([known[id] || urlOf(tab)]));
-      } else if (change.pinned === true) {
-        // Known straight away, so closing it before the next save still takes it off the list.
+        // Chromium reports a pinned tab that is CLOSING as unpinned first (onUpdated {pinned: false}, then onRemoved —
+        // seen 9 Nov 2026, chrome.tabs.remove on a pinned tab), and so for every pinned tab of a window being closed.
+        // Taking that as the user unpinning is what dropped pinned tabs from the list. So an unpin only counts when the
+        // tab is still open, and not pinned, a moment later.
         serially(async () => {
           const known = await getKnown();
-          known[id] = urlOf(tab);
+          return known[id] || urlOf(tab);
+        }).then((home) => setTimeout(() => confirmUnpin(id, home), UNPIN_CHECK_MS));
+      } else if (change.pinned === true) {
+        // Pinned: the page it shows now is its home (a tab WolfWeb pinned itself already has one).
+        serially(async () => {
+          const known = await getKnown();
+          if (!known[id]) known[id] = urlOf(tab);
           await chrome.storage.session.set({ pinnedKnown: known });
         }).then(() => saveSoon());
       } else if (tab.pinned && change.url) {
-        // A pinned tab went to another address: that one replaces the old.
-        getKnown().then((known) => saveSoon(known[id] ? [known[id]] : []));
+        // Moved on to another page: its home stays; where it is now is noted (pinnedLast).
+        saveSoon();
       }
     });
-    chrome.tabs.onRemoved.addListener((id, info) => {
-      getKnown().then((known) => {
+    // Closed pinned tabs stay on the list (they come back at the next start); their tab ids are forgotten.
+    chrome.tabs.onRemoved.addListener((id) => {
+      serially(async () => {
+        const known = await getKnown();
         if (!(id in known)) return;
-        // Closed by the user: off the list. Closed by its window closing (as when WolfWeb quits): kept.
-        saveSoon(info.isWindowClosing ? [] : [known[id]]);
+        delete known[id];
+        await chrome.storage.session.set({ pinnedKnown: known });
       });
     });
     chrome.tabs.onMoved.addListener(() => saveSoon());
@@ -155,5 +256,5 @@ const WOLFWEB_PINNED = (() => {
     chrome.tabs.onDetached.addListener(() => saveSoon());
   }
 
-  return { restore, listen };
+  return { restore, listen, adopt };
 })();

@@ -32,6 +32,18 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 // The toolbar button opens quick commands (its popup); the notes panel opens from there or the side-panel menu.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 
+// The import page (import.html) brings another browser's pinned tabs in; they're pinned and kept here (pinned.js).
+// Only that page may ask: content scripts in web pages share this extension's id, so the sender's address decides.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !Array.isArray(msg.pinnedAdopt)) return;
+  if (sender.id !== chrome.runtime.id || !(sender.url || "").startsWith(chrome.runtime.getURL("import.html"))) return;
+  WOLFWEB_PINNED.adopt(msg.pinnedAdopt).then(
+    (result) => reply({ ok: true, ...result }),
+    (e) => reply({ ok: false, error: String((e && e.message) || e) }),
+  );
+  return true; // answer asynchronously
+});
+
 // Mouse gestures (gestures.js) and the status bar (statusbar.js) ask for what a page can't do itself.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;

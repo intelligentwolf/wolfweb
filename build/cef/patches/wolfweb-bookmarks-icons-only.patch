@@ -1,0 +1,138 @@
+diff -ruN a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+--- a/chrome/browser/ui/browser_ui_prefs.cc	2026-11-09 07:34:25.705609659 +0000
++++ b/chrome/browser/ui/browser_ui_prefs.cc	2026-11-09 07:34:54.405504136 +0000
+@@ -245,6 +245,10 @@
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterListPref(prefs::kHttpAllowlist);
+   registry->RegisterBooleanPref(prefs::kHttpsUpgradesEnabled, true);
++  // WolfWeb: bookmarks on the bookmarks bar as icons only (kWolfWebIconsOnlyPref,
++  // chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc; WolfWeb's settings
++  // page sets it). Off by default.
++  registry->RegisterBooleanPref("wolfweb.bookmarks_icons_only", false);
+ 
+   registry->RegisterDictionaryPref(prefs::kHttpsUpgradeFallbacks);
+   registry->RegisterDictionaryPref(prefs::kHttpsUpgradeNavigations);
+diff -ruN a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc	2026-11-09 07:34:25.708670582 +0000
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc	2026-11-09 07:34:54.405431129 +0000
+@@ -159,6 +159,12 @@
+ // Used to globally disable rich animations.
+ bool animations_enabled = true;
+ 
++// WolfWeb: when true, bookmarks on the bar show only their page icon; the name
++// stays in the tooltip and the accessible name, and folders keep their names.
++// Registered in chrome/browser/ui/browser_ui_prefs.cc; WolfWeb's settings page
++// sets it (src/actions.rs BOOKMARKS_ICONS_ONLY_PREF).
++constexpr char kWolfWebIconsOnlyPref[] = "wolfweb.bookmarks_icons_only";
++
+ // Thickness of the separator (|) in dips (density-independent pixels).
+ constexpr int kBookmarkBarSeparatorThickness = 2;
+ 
+@@ -1549,6 +1555,19 @@
+ 
+   set_context_menu_controller(this);
+ 
++  // WolfWeb: show bookmarks as icons only, or with their names, at once.
++  wolfweb_pref_registrar_.Init(browser_->GetProfile()->GetPrefs());
++  wolfweb_pref_registrar_.Add(
++      kWolfWebIconsOnlyPref, base::BindRepeating(
++                                 [](BookmarkBarView* bar) {
++                                   for (auto& [button, node] :
++                                        bar->bookmark_buttons_) {
++                                     bar->ConfigureButton(node, button);
++                                   }
++                                   bar->LayoutAndPaint();
++                                 },
++                                 base::Unretained(this)));
++
+   bookmark_service_ = BookmarkMergedSurfaceServiceFactory::GetForProfile(
+       browser_->GetProfile());
+   managed_ =
+@@ -1705,7 +1724,17 @@
+ 
+ void BookmarkBarView::ConfigureButton(const BookmarkNode* node,
+                                       views::LabelButton* button) {
+-  button->SetText(node->GetTitle());
++  // WolfWeb: a bookmark (not a folder) shows only its icon while
++  // kWolfWebIconsOnlyPref is on; its name stays in the tooltip.
++  const bool icon_only =
++      node->is_url() &&
++      browser_->GetProfile()->GetPrefs()->GetBoolean(kWolfWebIconsOnlyPref);
++  if (node->is_url()) {
++    if (auto* bookmark_button = views::AsViewClass<BookmarkButton>(button)) {
++      bookmark_button->SetTooltipTitle(node->GetTitle());
++    }
++  }
++  button->SetText(icon_only ? std::u16string_view() : node->GetTitle());
+   button->GetViewAccessibility().SetName(std::u16string(node->GetTitle()));
+   button->SetID(VIEW_ID_BOOKMARK_BAR_ELEMENT);
+   // We don't always have a color provider (ui tests, for example).
+diff -ruN a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h	2026-11-09 07:34:25.711491073 +0000
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h	2026-11-09 07:34:54.404986473 +0000
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/views/bookmarks/bookmark_menu_controller_observer.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_menu_controller_views.h"
+ #include "components/bookmarks/browser/bookmark_node_data.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "ui/accessibility/ax_action_data.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/base/mojom/menu_source_type.mojom-forward.h"
+@@ -475,6 +476,10 @@
+   // The individual bookmark buttons.
+   std::vector<BookmarkButtonAndNode> bookmark_buttons_;
+ 
++  // WolfWeb: watches "wolfweb.bookmarks_icons_only" (kWolfWebIconsOnlyPref in
++  // bookmark_bar_view.cc) and re-dresses the buttons when it changes.
++  PrefChangeRegistrar wolfweb_pref_registrar_;
++
+   std::map<raw_ptr<const views::LabelButton>, base::CallbackListSubscription>
+       button_visibility_changed_callbacks_;
+ 
+diff -ruN a/chrome/browser/ui/views/bookmarks/bookmark_button.cc b/chrome/browser/ui/views/bookmarks/bookmark_button.cc
+--- a/chrome/browser/ui/views/bookmarks/bookmark_button.cc	2026-11-09 07:34:25.714023743 +0000
++++ b/chrome/browser/ui/views/bookmarks/bookmark_button.cc	2026-11-09 07:34:33.711143501 +0000
+@@ -176,6 +176,11 @@
+   tooltip_text_needs_update_ = true;
+ }
+ 
++void BookmarkButton::SetTooltipTitle(std::u16string_view title) {
++  tooltip_title_ = std::u16string(title);
++  tooltip_text_needs_update_ = true;
++}
++
+ void BookmarkButton::MaybeUpdateTooltipText() {
+   if (!tooltip_text_needs_update_) {
+     return;
+@@ -188,7 +193,8 @@
+       GetWidget()->GetTooltipManager();
+   if (tooltip_manager) {
+     SetTooltipText(BookmarkBarView::CreateToolTipForURLAndTitle(
+-        max_tooltip_width_, tooltip_manager->GetFontList(), *url_, GetText()));
++        max_tooltip_width_, tooltip_manager->GetFontList(), *url_,
++        tooltip_title_.empty() ? GetText() : tooltip_title_));
+   }
+ }
+ 
+diff -ruN a/chrome/browser/ui/views/bookmarks/bookmark_button.h b/chrome/browser/ui/views/bookmarks/bookmark_button.h
+--- a/chrome/browser/ui/views/bookmarks/bookmark_button.h	2026-11-09 07:34:25.716947768 +0000
++++ b/chrome/browser/ui/views/bookmarks/bookmark_button.h	2026-11-09 07:34:33.711085813 +0000
+@@ -67,6 +67,9 @@
+   void AdjustAccessibleName(std::u16string& new_name,
+                             ax::mojom::NameFrom& name_from) override;
+   void SetText(std::u16string_view text) override;
++  // WolfWeb: the bookmark's name for the tooltip, kept when the button shows
++  // only its icon ("wolfweb.bookmarks_icons_only", bookmark_bar_view.cc).
++  void SetTooltipTitle(std::u16string_view title);
+   void OnMouseEntered(const ui::MouseEvent& event) override;
+   void OnMouseExited(const ui::MouseEvent& event) override;
+   bool OnMousePressed(const ui::MouseEvent& event) override;
+@@ -94,6 +97,8 @@
+   mutable int max_tooltip_width_ = 0;
+   // Whether the tooltip text needs to be recomputed.
+   bool tooltip_text_needs_update_ = true;
++  // WolfWeb: see SetTooltipTitle(); empty means the button's own text.
++  std::u16string tooltip_title_;
+   PressedCallback callback_;
+   const raw_ref<const GURL> url_;
+   const raw_ptr<BrowserWindowInterface> browser_;

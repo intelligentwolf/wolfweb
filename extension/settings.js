@@ -24,6 +24,8 @@
         if (s.dataset.feature === "menuBar" && (await WOLFWEB_ENGINE.nativeMenuBar())) await WOLFWEB_ENGINE.setMenuBar(on);
         // Likewise the engine's built-in status bar strip.
         if (s.dataset.feature === "statusBar" && (await WOLFWEB_ENGINE.nativeStatusBar())) await WOLFWEB_ENGINE.setStatusBar(on);
+        // And the bookmarks bar's icons-only look (only an engine that has it shows this switch).
+        if (s.dataset.feature === "bookmarkIcons") await WOLFWEB_ENGINE.setBookmarkIcons(on);
         await render();
         const name = document.getElementById(`l-${s.dataset.feature}`).textContent;
         statusEl.textContent = `${name} ${on ? "on" : "off"}.`;
@@ -79,7 +81,14 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && (changes.features || changes.statusBarHidden)) render();
   });
-  // Find out whether the engine has the built-in menu bar before the switch is used.
-  WOLFWEB_ENGINE.check().catch((e) => console.error("WolfWeb engine check:", e));
+  // Find out what the engine has before the switches are used; the icons-only bookmarks switch shows only when it can work.
+  WOLFWEB_ENGINE.check()
+    .then(async () => {
+      document.getElementById("row-bookmarkIcons").hidden = !(await WOLFWEB_ENGINE.nativeBookmarkIcons());
+    })
+    .catch((e) => {
+      console.error("WolfWeb engine check:", e);
+      errorEl.textContent = `Couldn't ask WolfWeb's engine what it can do: ${e.message}`;
+    });
   render();
 })();

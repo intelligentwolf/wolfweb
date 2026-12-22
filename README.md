@@ -20,14 +20,17 @@ they do in Chrome. It wears WolfMail's colours and type, and keeps everything on
   your Pictures folder each day, or a picture you choose.
 - **Your own newspaper** — *The WolfWeb Daily*: pick your interests and news feeds and WolfWeb lays out a broadsheet
   front page; print it or download it as a PDF.
-- **Bring your stuff** — bookmarks (including Vivaldi Speed Dials), history and your list of extensions from Vivaldi,
+- **Bring your stuff** — bookmarks (including Vivaldi Speed Dials), history, pinned tabs and your list of extensions from Vivaldi,
   Chrome, Chromium, Brave, Edge and Opera; passwords from the CSV file those browsers export; Firefox through the
   built-in importer. Open it from the new-tab page or quick commands.
 - **Quick commands** (`Ctrl+Shift+Space`) — one box for open tabs, bookmarks, history and commands, like Vivaldi's;
   **command chains** run several commands one after another.
 - **Side panel** — notes, web panels (any site kept beside the page you're on) and WolfMail.
 - **Tabs your way** — vertical tabs, split view (two tabs side by side), tab groups, pinned and muted tabs, tab search,
-  memory saver, private windows, and your windows and tabs reopened next time.
+  memory saver, private windows, and your windows and tabs reopened next time. Pinned tabs always come back at the page
+  you pinned them on; only unpinning one takes it away.
+- **Bookmarks as icons** — WolfWeb settings can show the bookmarks bar as page icons only, with each name in its
+  tooltip.
 - **Mouse gestures** — hold `Alt` and drag: ← back, → forward, ↓ new tab, ↓→ close tab, ↑↓ reload, ↑ top of page.
 
 ## WolfWeb's partner: WolfMail

@@ -98,6 +98,7 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
                 "ok": true,
                 "nativeMenuBar": has_native_menu_bar(&context),
                 "nativeStatusBar": has_native_status_bar(&context),
+                "nativeBookmarkIcons": has_native_bookmark_icons(&context),
             }))
         }
         "menu-bar/set" => {
@@ -134,6 +135,23 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
                 Reply::error(500, "WolfWeb couldn't change the status bar setting.")
             }
         }
+        "bookmark-icons/set" => {
+            let on = param(params, "on") == Some("1");
+            let Some(context) = profile_context() else {
+                return Reply::error(409, "Open a WolfWeb window first.");
+            };
+            if !has_native_bookmark_icons(&context) {
+                return Reply::error(409, "This WolfWeb's engine can't show bookmarks as icons only.");
+            }
+            let Some(value) = crate::defaults::bool_value(on) else {
+                return Reply::error(500, "Couldn't make the setting.");
+            };
+            if crate::defaults::set_preference(&context, BOOKMARK_ICONS_PREF, value) {
+                Reply::json(&json!({ "ok": true }))
+            } else {
+                Reply::error(500, "WolfWeb couldn't change how bookmarks show.")
+            }
+        }
         // Blocking thread.
         "default-browser/status" => match crate::default_browser::is_default() {
             Ok(is_default) => Reply::json(&json!({ "ok": true, "isDefault": is_default })),
@@ -159,6 +177,11 @@ pub const MENU_BAR_PREF: &str = "wolfweb.menu_bar";
 /// wolfweb-status-bar.patch: WolfWebStatusBar::kPrefName, registered in browser_ui_prefs.cc RegisterBrowserUserPrefs).
 pub const STATUS_BAR_PREF: &str = "wolfweb.status_bar";
 
+/// The profile preference WolfWeb's own engine adds for showing bookmarks on the bookmarks bar as icons only
+/// (build/cef/patches/wolfweb-bookmarks-icons-only.patch: kWolfWebIconsOnlyPref in bookmark_bar_view.cc, registered in
+/// browser_ui_prefs.cc RegisterBrowserUserPrefs).
+pub const BOOKMARK_ICONS_PREF: &str = "wolfweb.bookmarks_icons_only";
+
 /// The profile's request context, from any open browser (it's initialized by then; cef_browser.h GetRequestContext).
 fn profile_context() -> Option<RequestContext> {
     crate::tabs::focused_browser().and_then(|b| b.host()).and_then(|h| h.request_context())
@@ -174,6 +197,11 @@ fn has_native_menu_bar(context: &RequestContext) -> bool {
 /// registers its preference; otherwise the extension draws the bar over the bottom of each page (statusbar.js).
 fn has_native_status_bar(context: &RequestContext) -> bool {
     context.has_preference(Some(&CefString::from(STATUS_BAR_PREF))) != 0
+}
+
+/// Can this engine show bookmarks as icons only? Only an engine built with the patch registers its preference.
+fn has_native_bookmark_icons(context: &RequestContext) -> bool {
+    context.has_preference(Some(&CefString::from(BOOKMARK_ICONS_PREF))) != 0
 }
 
 /// Start WolfMail where its installers put it.

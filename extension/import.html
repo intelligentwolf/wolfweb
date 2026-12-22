@@ -19,7 +19,7 @@
     </header>
 
     <section class="card pad" aria-labelledby="from-title">
-      <h2 id="from-title"><span class="step">1</span> Bookmarks, history and extensions</h2>
+      <h2 id="from-title"><span class="step">1</span> Bookmarks, history, pinned tabs and extensions</h2>
       <p class="muted">From Vivaldi, Chrome, Chromium, Brave, Edge or Opera on this computer. The other browser can stay open.</p>
       <div id="sources-loading" class="skeleton" aria-hidden="true"></div>
       <fieldset id="sources-box" hidden>
@@ -31,6 +31,7 @@
         <legend>Bring over</legend>
         <label><input type="checkbox" id="want-bookmarks" checked> Bookmarks <span class="muted">(including Vivaldi Speed Dials)</span></label>
         <label><input type="checkbox" id="want-history" checked> History <span class="muted">(your 5,000 most recent pages)</span></label>
+        <label><input type="checkbox" id="want-pinned" checked> Pinned tabs <span class="muted">(from its last session; sites already pinned here are skipped)</span></label>
         <label><input type="checkbox" id="want-extensions" checked> List of extensions <span class="muted">(add each back with one click)</span></label>
       </fieldset>
       <div class="actions"><button id="go" class="btn btn-primary" type="button" hidden>Import</button></div>

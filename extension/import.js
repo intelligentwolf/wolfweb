@@ -127,6 +127,17 @@
     return staged;
   }
 
+  // ── Pinned tabs ────────────────────────────────────────────────────────────────────────────────────────────
+  async function importPinned(source) {
+    // WolfWeb reads the other browser's last session (src/import/session.rs); WolfWeb's own worker pins the pages
+    // and keeps them (pinned.js adopt()), so they come back at every start.
+    const { tabs } = await api("import/pinned-tabs", { source: source.key });
+    if (!tabs.length) return "no pinned tabs there";
+    const res = await chrome.runtime.sendMessage({ pinnedAdopt: tabs });
+    if (!res || res.ok === false) throw new Error((res && res.error) || "WolfWeb couldn't pin them.");
+    return `${res.added} pinned tabs` + (res.skipped ? ` (${res.skipped} already pinned here or repeated)` : "");
+  }
+
   // ── Extensions ─────────────────────────────────────────────────────────────────────────────────────────────
   async function listExtensions(source) {
     const { extensions } = await api("import/extensions", { source: source.key });
@@ -169,6 +180,7 @@
     };
     await step("want-bookmarks", "Bookmarks", async (s) => `${await importBookmarks(s)} bookmarks`);
     await step("want-history", "History", async (s) => `${await importHistory(s)} history pages (they appear after you restart WolfWeb)`);
+    await step("want-pinned", "Pinned tabs", importPinned);
     await step("want-extensions", "Extensions", async (s) => `${await listExtensions(s)} extensions listed below`);
     progress.textContent = done.length ? `Done — from ${source.browser} (${source.profile}): ${done.join(", ")}.` : "";
     errorEl.textContent = failed.join(" · ");

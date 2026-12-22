@@ -27,6 +27,8 @@ pub struct Source {
     pub has_bookmarks: bool,
     pub has_history: bool,
     pub has_extensions: bool,
+    /// It has a saved session to read pinned tabs from (session.rs).
+    pub has_pinned_tabs: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -157,6 +159,7 @@ fn make_source(browser: &str, dir: &Path, profile: String) -> Option<Source> {
     let has_bookmarks = dir.join("Bookmarks").is_file();
     let has_history = dir.join("History").is_file();
     let has_extensions = dir.join("Preferences").is_file();
+    let has_pinned_tabs = dir.join("Sessions").is_dir();
     if !has_bookmarks && !has_history {
         return None;
     }
@@ -167,6 +170,7 @@ fn make_source(browser: &str, dir: &Path, profile: String) -> Option<Source> {
         has_bookmarks,
         has_history,
         has_extensions,
+        has_pinned_tabs,
     })
 }
 
