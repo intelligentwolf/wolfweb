@@ -1,0 +1,80 @@
+# Deploys an offline GPG-signed WolfWeb hashed Linux package repository (APT Acquire-By-Hash, RPM SHA-256,
+# Pacman, AUR) to GitHub Pages (https://intelligentwolf.github.io/wolfweb/linux/) using Pages workflow artifacts.
+# This avoids Git's 100 MB per-blob limit on the gh-pages branch (the .deb/.rpm/.pkg.tar.zst assets live on
+# GitHub Releases, and the tiny signed metadata archive wolfweb-linux-repo-meta-<tag>.tar.gz accompanies them).
+#
+# Action SHAs (looked up directly from GitHub tags):
+#   actions/configure-pages        v6.0.0  45bfe0192ca1faeb007ade9deae92b16b8254a0d
+#   actions/upload-pages-artifact  v5.0.1  184611a949513b20f61dfa428290541c8711cfdf
+#   actions/deploy-pages           v5.0.1  368f82528645a54fb793d4d04e342629a3f51346
+name: pages-linux-repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose signed Linux repository metadata & packages to deploy (e.g. v0.1.4)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-22.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Assemble and cryptographically verify repository site
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == v* ]] || { echo "::error::Expected tag starting with 'v', got '$TAG'"; exit 1; }
+          V="${TAG#v}"
+          META="wolfweb-linux-repo-meta-${TAG}.tar.gz"
+          DEB="wolfweb_${V}_amd64.deb"
+          RPM="wolfweb-${V}-1.x86_64.rpm"
+          ARCH="wolfweb-${V}-1-x86_64.pkg.tar.zst"
+          mkdir -p dl site/linux
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl \
+            -p "$META" -p "$DEB" -p "$RPM" -p "$ARCH"
+          tar -C site/linux -xzf "dl/$META"
+          mkdir -p site/linux/apt/pool/main/w/wolfweb site/linux/rpm site/linux/arch/x86_64
+          mv "dl/$DEB" site/linux/apt/pool/main/w/wolfweb/
+          mv "dl/$RPM" site/linux/rpm/
+          mv "dl/$ARCH" site/linux/arch/x86_64/
+          : > site/.nojekyll
+          printf '<!doctype html><meta charset="utf-8"><title>WolfWeb Linux Repositories</title><p>WolfWeb signed Linux repositories: <a href="linux/setup.sh">linux/setup.sh</a></p>\n' > site/index.html
+
+          # Verify offline GPG signatures over SHA256SUMS, APT InRelease, RPM repomd.xml, Pacman DB,
+          # and every single file's SHA-256 checksum (all ~442 MB) before deploying.
+          GNUPG_TMP="$(mktemp -d)"
+          chmod 700 "$GNUPG_TMP"
+          export GNUPGHOME="$GNUPG_TMP"
+          gpg --batch --import site/linux/wolfweb-archive-key.asc
+          gpg --batch --verify site/linux/SHA256SUMS.asc site/linux/SHA256SUMS
+          gpg --batch --verify site/linux/apt/dists/stable/InRelease
+          gpg --batch --verify site/linux/rpm/repodata/repomd.xml.asc site/linux/rpm/repodata/repomd.xml
+          gpg --batch --verify site/linux/arch/x86_64/wolfweb.db.sig site/linux/arch/x86_64/wolfweb.db
+          (cd site/linux && sha256sum -c --quiet SHA256SUMS)
+          rm -rf "$GNUPG_TMP"
+          find site -type d -exec chmod 755 {} +
+          find site -type f -exec chmod 644 {} +
+          du -sh site site/linux
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

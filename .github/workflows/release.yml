@@ -574,6 +574,8 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      actions: write
+      pages: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -582,7 +584,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.tag || github.ref_name }}
-      - name: Import signing key & publish hashed Linux repositories to gh-pages
+      - name: Import signing key & publish hashed Linux repositories to GitHub Pages
         run: |
           set -euo pipefail
           [ -n "$LINUX_REPO_GPG_PRIVATE_KEY" ] || { echo "::error::LINUX_REPO_GPG_PRIVATE_KEY secret is empty"; exit 1; }
@@ -596,4 +598,4 @@ jobs:
           [ -n "$FPR" ] || { echo "::error::could not determine GPG fingerprint"; exit 1; }
           printf '%s\n' "$FPR" > "$REL_HOME/keys/linux-repo-key.fpr"
           export FPR
-          packaging/linux/publish-linux-repos.sh "${TAG#v}" --release-home "$REL_HOME" --target gh-pages
+          packaging/linux/publish-linux-repos.sh "${TAG#v}" --release-home "$REL_HOME" --target pages

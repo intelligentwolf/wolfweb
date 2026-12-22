@@ -8,10 +8,11 @@
 # Options:
 #   --pkg-dir <dir>         Use local packages instead of downloading from GitHub Release v<version>
 #   --release-home <dir>    Signing key & staging root (default: ~/wolfweb-releases)
-#   --target <mode>         stage-only (default) | gh-pages | ssh | ftps
+#   --target <mode>         stage-only (default) | pages (alias: gh-pages) | ssh | ftps
 #
 # Environment for targets:
-#   gh-pages: GH_REMOTE (default: origin), optional WOLFWEB_LINUX_REPO_URL
+#   pages:    uses GitHub Pages workflow artifacts (pages-linux-repo.yml) to avoid Git's 100 MB blob limit;
+#             uploads wolfweb-linux-repo-meta-v<ver>.tar.gz + signed RPM/.sig to the GitHub Release first.
 #   ssh:      SSH_HOST, REMOTE_DIR, optional SSH_OPTS, WOLFWEB_LINUX_REPO_URL
 #   ftps:     FTP_HOST, FTP_USER, FTP_PASS, optional REMOTE_LIVE (/public_html/linux), WOLFWEB_LINUX_REPO_URL
 #   common:   GNUPGHOME (default: <release-home>/keys/gnupg), FPR (default: <release-home>/keys/linux-repo-key.fpr)
@@ -36,8 +37,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$TARGET" in
-  stage-only|gh-pages|ssh|ftps) ;;
-  *) echo "Invalid --target '$TARGET' (expected stage-only|gh-pages|ssh|ftps)" >&2; exit 1 ;;
+  stage-only|pages|gh-pages|ssh|ftps) ;;
+  *) echo "Invalid --target '$TARGET' (expected stage-only|pages|gh-pages|ssh|ftps)" >&2; exit 1 ;;
 esac
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -81,10 +82,8 @@ if [[ "$TARGET" != "stage-only" && "${SKIP_GH_RELEASE_UPLOAD:-0}" != "1" ]]; the
     --repo "$GH_REPO" --clobber
 fi
 
-WORK_GP=""
 VERIFY_TMP=""
 cleanup() {
-  [[ -n "$WORK_GP" ]] && rm -rf "$WORK_GP" || true
   [[ -n "$VERIFY_TMP" ]] && rm -rf "$VERIFY_TMP" || true
 }
 trap cleanup EXIT
@@ -95,36 +94,43 @@ stage-only)
   exit 0
   ;;
 
-gh-pages)
-  GH_REMOTE="${GH_REMOTE:-origin}"
-  WORK_GP="$(mktemp -d)"
-  REMOTE_URL="$(git remote get-url "$GH_REMOTE")"
-  echo "== Publishing $STAGE to $GH_REMOTE:gh-pages (/linux/)"
-  git init -q "$WORK_GP"
-  git -C "$WORK_GP" remote add origin "$REMOTE_URL"
-  GIT_AUTH=()
-  if [[ -n "${GH_TOKEN:-}" && "$REMOTE_URL" == https://github.com/* ]]; then
-    BASIC_AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-    GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${BASIC_AUTH}")
+pages|gh-pages)
+  # Pack only the signed metadata (~100 KB) — the .deb/.rpm/.pkg.tar.zst (>100 MB each) already live on the
+  # GitHub Release and are reassembled & verified by pages-linux-repo.yml before deploying to GitHub Pages.
+  META_TAR="$REL_HOME/wolfweb-linux-repo-meta-v${VERSION}.tar.gz"
+  echo "== Packing signed repository metadata -> $META_TAR"
+  tar -C "$STAGE" \
+    --exclude='apt/pool/main/w/wolfweb/*.deb' \
+    --exclude='rpm/*.rpm' \
+    --exclude='arch/x86_64/*.pkg.tar.zst' \
+    -czf "$META_TAR" .
+  ls -lh "$META_TAR"
+  echo "== Uploading metadata archive to GitHub Release v${VERSION}"
+  gh release upload "v${VERSION}" "$META_TAR" --repo "$GH_REPO" --clobber
+
+  echo "== Ensuring GitHub Pages is configured for workflow artifact deployment"
+  PAGES_TYPE="$(gh api "repos/$GH_REPO/pages" --jq .build_type 2>/dev/null || true)"
+  if [[ -z "$PAGES_TYPE" ]]; then
+    gh api "repos/$GH_REPO/pages" -X POST -f build_type=workflow >/dev/null
+  elif [[ "$PAGES_TYPE" != "workflow" ]]; then
+    gh api "repos/$GH_REPO/pages" -X PUT -f build_type=workflow >/dev/null
   fi
-  if git "${GIT_AUTH[@]}" -C "$WORK_GP" fetch --depth=1 origin gh-pages 2>/dev/null; then
-    git -C "$WORK_GP" checkout -q -b gh-pages FETCH_HEAD
-  else
-    git -C "$WORK_GP" checkout -q --orphan gh-pages
-  fi
-  rm -rf "$WORK_GP/linux"
-  mkdir -p "$WORK_GP/linux"
-  cp -a "$STAGE/." "$WORK_GP/linux/"
-  : > "$WORK_GP/.nojekyll"
-  git -C "$WORK_GP" config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
-  git -C "$WORK_GP" config user.email "${GIT_AUTHOR_EMAIL:-41898282+github-actions[bot]@users.noreply.github.com}"
-  git -C "$WORK_GP" add -A
-  if git -C "$WORK_GP" diff --cached --quiet; then
-    echo "gh-pages already up to date."
-  else
-    git -C "$WORK_GP" commit -q -m "Publish signed WolfWeb Linux repositories v${VERSION}"
-    git "${GIT_AUTH[@]}" -C "$WORK_GP" push -f origin gh-pages
-  fi
+
+  echo "== Dispatching pages-linux-repo.yml for v${VERSION}"
+  BEFORE_ID="$(gh run list --repo "$GH_REPO" --workflow pages-linux-repo.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+  gh workflow run pages-linux-repo.yml --repo "$GH_REPO" -f "tag=v${VERSION}"
+  PAGES_RUN_ID=""
+  for _ in $(seq 1 20); do
+    CAND="$(gh run list --repo "$GH_REPO" --workflow pages-linux-repo.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+    if [[ "$CAND" != "0" && "$CAND" != "$BEFORE_ID" ]]; then
+      PAGES_RUN_ID="$CAND"
+      break
+    fi
+    sleep 3
+  done
+  [[ -n "$PAGES_RUN_ID" ]] || { echo "Could not find dispatched pages-linux-repo.yml run ID" >&2; exit 1; }
+  echo "== Watching pages-linux-repo.yml run $PAGES_RUN_ID"
+  gh run watch "$PAGES_RUN_ID" --repo "$GH_REPO" --exit-status
   ;;
 
 ssh)
@@ -246,6 +252,10 @@ esac
 
 echo "== Verifying live HTTPS endpoints & GPG signatures at $URLBASE"
 VERIFY_TMP="$(mktemp -d)"
+for _try in 1 2 3 4 5 6; do
+  curl -fsS "$URLBASE/apt/dists/stable/InRelease" >/dev/null 2>&1 && break
+  sleep 5
+done
 curl -fsS "$URLBASE/apt/dists/stable/InRelease" | gpg --batch --verify 2>/dev/null && echo "  [OK] APT InRelease"
 curl -fsS "$URLBASE/apt/dists/stable/Release" -o "$VERIFY_TMP/Release"
 curl -fsS "$URLBASE/apt/dists/stable/Release.gpg" | gpg --batch --verify - "$VERIFY_TMP/Release" 2>/dev/null && echo "  [OK] APT Release.gpg"
