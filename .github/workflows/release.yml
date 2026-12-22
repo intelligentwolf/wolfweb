@@ -74,7 +74,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ inputs.tag || github.ref_name }}
-      WOLFWEB_SIGN: ${{ runner.os == 'Windows' && vars.AZURE_CLIENT_ID != '' && vars.WOLFWEB_WINDOWS_SIGN == 'true' }}
+      WOLFWEB_SIGN: ${{ startsWith(matrix.name, 'windows') && vars.AZURE_CLIENT_ID != '' && vars.WOLFWEB_WINDOWS_SIGN == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -509,7 +509,7 @@ jobs:
             [[ "$f" == *.cosign.bundle ]] && continue
             cosign sign-blob --yes --bundle "${f}.cosign.bundle" "$f"
           done
-          ls -lh *.cosign.bundle
+          ls -lh -- *.cosign.bundle
       - name: Upload checksums and signatures
         run: |
           gh release upload "${{ steps.meta.outputs.tag }}" \

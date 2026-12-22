@@ -11,6 +11,8 @@ name: build
 
 on:
   push:
+    branches:
+      - "**"
     tags-ignore:
       - "v*"
       - "cef-*"
