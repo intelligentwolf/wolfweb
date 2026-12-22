@@ -146,9 +146,22 @@ fn bundle(release: bool) -> Result<PathBuf> {
     let out = root.join(format!("dist/wolfweb-linux-{}", std::env::consts::ARCH));
     fresh(&out)?;
     copy_cef_runtime(&cef, &out, false)?;
+    // CEF's runtime dir may contain an empty mode-0700 `extensions` folder from local runs; don't ship it.
+    let extra_ext = out.join("extensions");
+    if extra_ext.is_dir() {
+        std::fs::remove_dir_all(&extra_ext)?;
+    }
     std::fs::copy(target_dir(&root, release).join("wolfweb"), out.join("wolfweb"))?;
     copy_extension(&root, &out.join("extension"))?;
     std::fs::copy(root.join("resources/brand/wolf-256.png"), out.join("wolfweb.png"))?;
+    std::fs::copy(root.join("LICENSE"), out.join("LICENSE"))?;
+    let icons_out = out.join("icons");
+    std::fs::create_dir_all(&icons_out)?;
+    for size in [16, 24, 32, 48, 64, 128, 256] {
+        let name = format!("wolf-{size}.png");
+        std::fs::copy(root.join("resources/brand").join(&name), icons_out.join(&name))
+            .with_context(|| format!("copying icon {name}"))?;
+    }
     Ok(out.join("wolfweb"))
 }
 
@@ -167,6 +180,8 @@ fn bundle(release: bool) -> Result<PathBuf> {
     win_icon::replace_exe_icon(&out.join("wolfweb.exe"), &ico)?;
     std::fs::copy(root.join("resources/win/wolfweb.exe.manifest"), out.join("wolfweb.exe.manifest"))?;
     std::fs::copy(target_dir(&root, release).join("wolfweb.dll"), out.join("wolfweb.dll"))?;
+    std::fs::copy(root.join("resources/win/wolfweb.ico"), out.join("wolfweb.ico"))?;
+    std::fs::copy(root.join("LICENSE"), out.join("LICENSE"))?;
     copy_extension(&root, &out.join("extension"))?;
     Ok(out.join("wolfweb.exe"))
 }
@@ -203,6 +218,7 @@ fn bundle(release: bool) -> Result<PathBuf> {
     )
     .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     copy_extension(&root, &app.join("Contents/Resources/extension"))?;
+    std::fs::copy(root.join("LICENSE"), app.join("Contents/Resources/LICENSE"))?;
     // Declare WolfWeb a handler for web addresses, so Launch Services lets it be the default browser
     // (src/default_browser.rs). plutil ships with macOS.
     let status = Command::new("plutil")

@@ -1,0 +1,9 @@
+Options -Indexes -MultiViews
+ErrorDocument 404 "Not Found"
+
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  <FilesMatch "^(InRelease|Release|Release\.gpg|Packages(\.gz|\.xz)?|repomd\.xml(\.asc|\.key)?|wolfweb\.(db|files)(\.sig)?(\.tar\.gz)?|SHA256SUMS(\.asc)?|setup\.sh|wolfweb\.repo|PKGBUILD|wolfweb-bin\.tar\.gz(\.sig)?)$">
+    Header set Cache-Control "no-cache, must-revalidate, max-age=60"
+  </FilesMatch>
+</IfModule>

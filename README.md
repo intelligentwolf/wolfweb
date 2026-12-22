@@ -74,9 +74,25 @@ cargo test --workspace                      # tests
 | Windows | `dist/wolfweb-windows-<arch>\` (`wolfweb.exe` is CEF's sandbox bootstrap, WolfWeb itself is `wolfweb.dll`) | `wolfweb.exe` |
 | macOS | `dist/wolfweb.app` (with its helper apps) | `open dist/wolfweb.app` |
 
-Every push is built and tested on all three by `.github/workflows/build.yml`; tagging `v*` publishes a release with
-checksums, cosign signatures and build provenance (`release.yml`). WolfWeb keeps its profile in
-`~/.local/share/WolfWeb` (Linux), `~/Library/Application Support/WolfWeb` (macOS) or `%APPDATA%\WolfWeb` (Windows).
+Every push and pull request is built, tested, packaged and smoke-tested on all three platforms by
+`.github/workflows/build.yml`; tagging `v*` publishes a GitHub release with SHA-256 checksums, keyless cosign signatures
+and SLSA build provenance (`release.yml`):
+
+- **Windows:** `WolfWeb-<tag>-windows-x86_64-Setup.exe` (NSIS installer, registers WolfWeb in Windows Default Apps and
+  Add/Remove Programs; Authenticode-signed with Azure Artifact Signing when `WOLFWEB_WINDOWS_SIGN=true` and
+  `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` are set, signing all `.exe` and `.dll` files in one batch to satisfy CEF's
+  matching-thumbprint check) and portable `WolfWeb-<tag>-windows-x86_64.zip`.
+- **macOS:** `WolfWeb-<tag>-macos-arm64.dmg` (drag-to-Applications disk image, ad-hoc signed) and
+  `WolfWeb-<tag>-macos-arm64.zip`.
+- **Linux:** `wolfweb_<ver>_amd64.deb`, `wolfweb-<ver>-1.x86_64.rpm`, `wolfweb-<ver>-1-x86_64.pkg.tar.zst`, and portable
+  `WolfWeb-<tag>-linux-x86_64.tar.gz`. Signed, content-hashed Linux repositories — APT with `Acquire-By-Hash`
+  (`by-hash/{MD5Sum,SHA1,SHA256,SHA512}`), RPM with SHA-256 `createrepo_c --unique-md-filenames`, Pacman (`repo-add
+  --sign`), and AUR `wolfweb-bin` — are built and verified in CI and published with
+  `packaging/linux/publish-linux-repos.sh` (offline GPG signing by default, or automatically to `gh-pages` when
+  `WOLFWEB_PUBLISH_GH_PAGES_REPO=true` and `LINUX_REPO_GPG_PRIVATE_KEY` are configured).
+
+WolfWeb keeps its profile in `~/.local/share/WolfWeb` (Linux), `~/Library/Application Support/WolfWeb` (macOS) or
+`%APPDATA%\WolfWeb` (Windows).
 
 ## Support WolfWeb
 

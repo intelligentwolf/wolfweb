@@ -1,35 +1,65 @@
-# Builds, tests and bundles WolfWeb on Linux, Windows and macOS on every push, so "works on all three" is checked
-# by a real compile + bundle on each OS. The bundles are kept as workflow artifacts.
+# Builds, tests, packages, and smoke-tests WolfWeb on Linux, Windows and macOS (plus Linux .deb/.rpm/.pkg.tar.zst
+# and a hashed APT by-hash / RPM SHA-256 / Pacman / AUR repository test) on every push and pull request.
+# Release tags (v*) and CEF tags (cef-*) are skipped here so release.yml doesn't trigger a duplicate build.
 #
-# Action versions are pinned to commit SHAs (supply-chain rule, OWASP A03) — the same pins WolfMail uses
-# (wolfmail/.github/workflows/build.yml and release.yml, looked up 2026-10-28):
+# Action versions are pinned to commit SHAs (supply-chain rule, OWASP A03), matching wolfweb, wolfviewer and wb:
 #   actions/checkout         v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
 #   Swatinem/rust-cache      v2.9.3  d1527c8f67ef9af357290475d4af4b0fab8f12e0
 #   actions/upload-artifact          cf430e030ddbb5b0abf93d22962f4752f3646cd9
-# The Rust toolchain comes from rust-toolchain.toml; the CEF runtime matching the `cef` crate from
-# scripts/fetch-cef.sh (bash — Git Bash on the Windows runner).
+#   actions/download-artifact v8.0.2 9000827ccba6bdab643e8b6fd33ac0654aef8333
 name: build
 
 on:
   push:
+    tags-ignore:
+      - "v*"
+      - "cef-*"
   pull_request:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: "Platform to build"
+        type: choice
+        default: all
+        options: [all, linux-x86_64, windows-x86_64, macos-arm64]
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          WANT: ${{ inputs.platform }}
+        run: |
+          ALL='[
+            {"os":"ubuntu-22.04","name":"linux-x86_64"},
+            {"os":"windows-latest","name":"windows-x86_64"},
+            {"os":"macos-latest","name":"macos-arm64"}
+          ]'
+          if [ -z "${WANT:-}" ] || [ "$WANT" = "all" ]; then
+            M=$(echo "$ALL" | jq -c .)
+          else
+            M=$(echo "$ALL" | jq -c --arg n "$WANT" '[.[] | select(.name == $n)]')
+            if [ "$(echo "$M" | jq 'length')" = "0" ]; then
+              echo "::error::no platform named '$WANT'"
+              exit 1
+            fi
+          fi
+          echo "building: $(echo "$M" | jq -r '[.[].name] | join(", ")')"
+          echo "matrix=$M" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            name: linux-x86_64
-          - os: windows-latest
-            name: windows-x86_64
-          - os: macos-latest
-            name: macos-arm64
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -37,6 +67,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Determine version
+        run: |
+          VER="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          [ -n "$VER" ] || { echo "::error::could not read version from Cargo.toml"; exit 1; }
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
+          echo "TAG=v$VER" >> "$GITHUB_ENV"
+          echo "WolfWeb version: $VER (label v$VER)"
       - name: Extension files parse
         run: |
           for f in extension/*.js; do node --check "$f"; done
@@ -50,11 +87,242 @@ jobs:
         run: cargo test --workspace
       - name: Bundle
         run: cargo run -p xtask -- bundle --release
-      - name: Ad-hoc sign the app (macOS)
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          tar -C dist -czf "out/WolfWeb-${TAG}-${{ matrix.name }}.tar.gz" wolfweb-linux-x86_64
+          ls -lh out
+      - name: Package Windows zip and NSIS Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $ver = $env:VERSION
+          $tag = $env:TAG
+          $name = "${{ matrix.name }}"
+          Push-Location dist
+          try {
+            7z a -tzip "../out/WolfWeb-$tag-$name.zip" wolfweb-windows-x86_64
+            if ($LASTEXITCODE -ne 0) { throw "7z exited with $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $makensis = $null
+          foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
+            if ($pf) {
+              $cand = Join-Path $pf "NSIS\makensis.exe"
+              if (-not $makensis -and (Test-Path -LiteralPath $cand)) { $makensis = $cand }
+            }
+          }
+          if (-not $makensis) {
+            choco install nsis -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed with $LASTEXITCODE" }
+            foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
+              if ($pf) {
+                $cand = Join-Path $pf "NSIS\makensis.exe"
+                if (-not $makensis -and (Test-Path -LiteralPath $cand)) { $makensis = $cand }
+              }
+            }
+          }
+          if (-not $makensis) { throw "makensis.exe not found" }
+          $numericBase = ($ver -split '[-+]')[0]
+          $parts = $numericBase -split '\.'
+          $viVer = "{0}.{1}.{2}.0" -f $parts[0], $parts[1], $parts[2]
+          $stageAbs = (Resolve-Path "dist\wolfweb-windows-x86_64").Path
+          $icoAbs = (Resolve-Path "resources\win\wolfweb.ico").Path
+          $licAbs = (Resolve-Path "LICENSE").Path
+          $outExe = Join-Path (Resolve-Path "out").Path "WolfWeb-$tag-$name-Setup.exe"
+          & $makensis -WX "/DVERSION=$ver" "/DVI_VERSION=$viVer" "/DSTAGE_DIR=$stageAbs" "/DICON_PATH=$icoAbs" "/DOUT_FILE=$outExe" "/DLICENSE_PATH=$licAbs" "packaging\windows\wolfweb.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited with $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $outExe)) { throw "Installer not created: $outExe" }
+          Get-ChildItem out | Format-Table Name, Length
+      - name: Smoke test Windows NSIS Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outExe = (Resolve-Path "out\WolfWeb-$($env:TAG)-${{ matrix.name }}-Setup.exe").Path
+          $testDir = Join-Path $env:RUNNER_TEMP "wolfweb-install-test"
+          if (Test-Path -LiteralPath $testDir) { Remove-Item -Recurse -Force -LiteralPath $testDir }
+          $iproc = Start-Process -FilePath $outExe -ArgumentList "/S", "/D=$testDir" -Wait -PassThru
+          if ($iproc.ExitCode -ne 0) { throw "Silent install failed with $($iproc.ExitCode)" }
+          foreach ($f in @(
+            "wolfweb.exe", "wolfweb.exe.manifest", "wolfweb.dll", "libcef.dll",
+            "chrome_elf.dll", "wolfweb.ico", "LICENSE", "CREDITS.html",
+            "extension\manifest.json", "Uninstall.exe"
+          )) {
+            $p = Join-Path $testDir $f
+            if (-not (Test-Path -LiteralPath $p)) { throw "Missing installed file: $p" }
+          }
+          foreach ($k in @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfWeb",
+            "HKLM:\Software\Clients\StartMenuInternet\WolfWeb\Capabilities",
+            "HKLM:\Software\Classes\WolfWebHTML\shell\open\command"
+          )) {
+            if (-not (Test-Path -LiteralPath $k)) { throw "Missing registry key: $k" }
+          }
+          $regApp = (Get-ItemProperty -Path "HKLM:\Software\RegisteredApplications" -Name "WolfWeb").WolfWeb
+          if ($regApp -ne "Software\Clients\StartMenuInternet\WolfWeb\Capabilities") {
+            throw "Unexpected RegisteredApplications value: $regApp"
+          }
+          $uninst = Join-Path $testDir "Uninstall.exe"
+          # _?=$testDir runs the uninstaller synchronously without copying itself to %TEMP%.
+          $uproc = Start-Process -FilePath $uninst -ArgumentList "/S", "_?=$testDir" -Wait -PassThru
+          if ($uproc.ExitCode -ne 0) { throw "Silent uninstall failed with $($uproc.ExitCode)" }
+          if (Test-Path -LiteralPath (Join-Path $testDir "wolfweb.exe")) { throw "Uninstall left wolfweb.exe behind" }
+          foreach ($k in @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfWeb",
+            "HKLM:\Software\Clients\StartMenuInternet\WolfWeb",
+            "HKLM:\Software\Classes\WolfWebHTML"
+          )) {
+            if (Test-Path -LiteralPath $k) { throw "Uninstall left registry key behind: $k" }
+          }
+          if ($null -ne (Get-ItemProperty -Path "HKLM:\Software\RegisteredApplications" -Name "WolfWeb" -ErrorAction SilentlyContinue)) {
+            throw "Uninstall left RegisteredApplications\WolfWeb behind"
+          }
+          Remove-Item -Recurse -Force -LiteralPath $testDir -ErrorAction SilentlyContinue
+          Write-Host "Windows NSIS installer install + registry + uninstall smoke test passed."
+      - name: Package macOS DMG and zip
         if: runner.os == 'macOS'
-        run: codesign --force --deep --sign - dist/wolfweb.app
+        run: |
+          mkdir -p out
+          packaging/macos/build-dmg.sh dist/wolfweb.app "$TAG" "${{ matrix.name }}" out
+          codesign --force --deep --sign - dist/wolfweb.app
+          # ditto keeps the framework's symlinks, which a plain zip would break.
+          ditto -c -k --keepParent dist/wolfweb.app "out/WolfWeb-${TAG}-${{ matrix.name }}.zip"
+          ls -lh out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: wolfweb-${{ matrix.name }}
-          path: dist/
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-packages:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(needs.plan.outputs.matrix, '"linux-x86_64"') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            Cargo.toml
+            .github/scripts
+            packaging/linux
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wolfweb-linux-x86_64
+          path: in
+      - name: Build and install-test deb, rpm, arch packages and hashed repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          TB="WolfWeb-v${V}-linux-x86_64.tar.gz"
+          test -s "in/$TB" || { echo "::error::missing in/$TB"; ls -la in; exit 1; }
+          IN="$PWD/in"
+          S="$PWD/.github/scripts"
+          OUT="$PWD/packages"
+          REPO_IN="$PWD/repo-in"
+          REPO_STAGE="$PWD/repo-stage"
+          mkdir -p "$OUT" "$REPO_IN"
+          U="$(id -u):$(id -g)"
+
+          echo "::group::deb (Ubuntu 22.04)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" ubuntu:22.04 bash -c "set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y dpkg-dev file binutils xz-utils >/dev/null
+            /s/wolfweb-deb-runtime-libs.sh /in/$TB
+            /s/wolfweb-linux-packages.sh deb /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::rpm (Fedora)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" fedora:latest bash -c "set -euo pipefail
+            dnf --setopt=retries=5 -y -q install rpm-build file binutils findutils xz tar >/dev/null
+            /s/wolfweb-linux-packages.sh rpm /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::arch (Arch Linux, makepkg as a normal user)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel file binutils >/dev/null
+            pacman -Fy >/dev/null
+            useradd -m b; mkdir -p /tmp/o; chown b /tmp/o
+            su b -c '/s/wolfweb-linux-packages.sh arch /in/$TB $V /tmp/o'
+            cp /tmp/o/*.pkg.tar.zst /out/
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          DEB="wolfweb_${V}_amd64.deb"
+          RPM="wolfweb-${V}-1.x86_64.rpm"
+          ARCH="wolfweb-${V}-1-x86_64.pkg.tar.zst"
+          for f in "$DEB" "$RPM" "$ARCH"; do
+            [ -s "$OUT/$f" ] || { echo "::error::missing $f"; ls -la "$OUT"; exit 1; }
+          done
+
+          VERIFY_CMD='set -euo pipefail
+            test -x /usr/bin/wolfweb
+            test -f /opt/wolfweb/etc/wolfweb-package
+            test -u /opt/wolfweb/chrome-sandbox
+            ldd /opt/wolfweb/wolfweb /opt/wolfweb/libcef.so /opt/wolfweb/libvk_swiftshader.so /opt/wolfweb/libvulkan.so.1 > /tmp/ldd.txt
+            if grep "not found" /tmp/ldd.txt; then echo "::error::missing shared libraries"; exit 1; fi'
+
+          echo "::group::Direct package install tests"
+          docker run --rm -v "$OUT:/out:ro" ubuntu:22.04 bash -c "set -euo pipefail; export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y /out/$DEB >/dev/null
+            $VERIFY_CMD
+            echo deb OK"
+          docker run --rm -v "$OUT:/out:ro" fedora:latest bash -c "set -euo pipefail
+            dnf --setopt=retries=5 -y -q install /out/$RPM >/dev/null
+            $VERIFY_CMD
+            echo rpm OK"
+          docker run --rm -v "$OUT:/out:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Syu --noconfirm >/dev/null
+            pacman -U --noconfirm /out/$ARCH >/dev/null
+            $VERIFY_CMD
+            echo arch OK"
+          echo "::endgroup::"
+
+          echo "::group::Hashed repository build + HTTP install verification"
+          cp -f "$OUT/$DEB" "$OUT/$RPM" "$OUT/$ARCH" "$IN/$TB" "$REPO_IN/"
+          PORT=18765
+          WOLFWEB_LINUX_REPO_URL="http://127.0.0.1:${PORT}" \
+            packaging/linux/build-linux-repos.sh "$REPO_IN" "$V" "$REPO_STAGE" --ephemeral-test-key
+          python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$REPO_STAGE" >/dev/null 2>&1 &
+          HTTP_PID=$!
+          trap 'kill "$HTTP_PID" 2>/dev/null || true' EXIT
+          sleep 1
+          docker run --rm --network=host ubuntu:22.04 bash -c "set -euo pipefail; export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y --no-install-recommends curl ca-certificates >/dev/null
+            install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL http://127.0.0.1:${PORT}/wolfweb-archive-keyring.gpg -o /etc/apt/keyrings/wolfweb.gpg
+            chmod 644 /etc/apt/keyrings/wolfweb.gpg
+            printf 'Types: deb\nURIs: http://127.0.0.1:${PORT}/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/wolfweb.gpg\n' > /etc/apt/sources.list.d/wolfweb.sources
+            apt-get -o Acquire::By-Hash=yes -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/etc/apt/sources.list.d -o APT::Get::List-Cleanup=0 update
+            apt-get install -y wolfweb >/dev/null
+            $VERIFY_CMD
+            echo apt hashed repo OK"
+          docker run --rm --network=host fedora:latest bash -c "set -euo pipefail
+            curl -fsSL http://127.0.0.1:${PORT}/wolfweb.repo -o /etc/yum.repos.d/wolfweb.repo
+            rpm --import http://127.0.0.1:${PORT}/wolfweb-archive-key.asc
+            dnf --disablerepo='*' --enablerepo=wolfweb makecache -y >/dev/null
+            dnf -y -q install wolfweb >/dev/null
+            $VERIFY_CMD
+            echo rpm hashed repo OK"
+          kill "$HTTP_PID" 2>/dev/null || true
+          trap - EXIT
+          echo "::endgroup::"
+          ls -lh "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wolfweb-linux-packages
+          path: packages/*
+          if-no-files-found: error
           retention-days: 14

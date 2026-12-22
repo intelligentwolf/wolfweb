@@ -1,108 +1,497 @@
-# Release: push a tag like v0.2.0 → WolfWeb is built on Linux, Windows and macOS and published as a GitHub release
-# with SHA-256 checksums, keyless cosign signatures and SLSA build provenance, as WolfMail's and WolfStack's
-# releases are (Source: wolfmail/.github/workflows/release.yml "verify" job — same steps, pins and cosign v2.4.1).
-# macOS apps are ad-hoc signed only (no Apple Developer ID), like WolfMail's.
+# Release: push a tag like v0.2.0 → WolfWeb is built, packaged, smoke-tested, and published on Linux
+# (.tar.gz, .deb, .rpm, .pkg.tar.zst), Windows (NSIS Setup.exe + portable .zip), and macOS (.dmg + .zip),
+# with SHA-256 checksums, keyless cosign signatures, and SLSA build provenance.
 #
-# Action SHAs: see build.yml header (same pins), plus
-#   actions/attest-build-provenance  v3  977bb373ede98d70efdf65b84cb5f73e068dcc2a
-#   sigstore/cosign-installer        v3  398d4b0eeef1380460a10c8013a76f728fb906ac
+# Optional Windows code signing (Azure Artifact Signing — same IntelligentWolf Ltd account as WolfViewer):
+#   Repository variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, WOLFWEB_WINDOWS_SIGN=true
+#   All .exe and .dll files in the Windows bundle are signed in ONE signtool call so CEF bootstrap_win.cc
+#   sees matching primary thumbprints on wolfweb.exe, wolfweb.dll, chrome_elf.dll, and libcef.dll.
+#
+# Optional automated GitHub Pages hashed Linux repository publishing (APT Acquire-By-Hash, RPM SHA-256, Pacman, AUR):
+#   Repository variable: WOLFWEB_PUBLISH_GH_PAGES_REPO=true
+#   Repository secret:   LINUX_REPO_GPG_PRIVATE_KEY (ASCII-armored private GPG key)
+#   Otherwise, sign & publish offline via packaging/linux/publish-linux-repos.sh.
+#
+# Action SHAs (matching wolfweb, wolfviewer and wb):
+#   actions/checkout                 v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
+#   Swatinem/rust-cache              v2.9.3  d1527c8f67ef9af357290475d4af4b0fab8f12e0
+#   actions/upload-artifact                  cf430e030ddbb5b0abf93d22962f4752f3646cd9
+#   actions/download-artifact        v8.0.2  9000827ccba6bdab643e8b6fd33ac0654aef8333
+#   actions/attest-build-provenance  v3      977bb373ede98d70efdf65b84cb5f73e068dcc2a
+#   sigstore/cosign-installer        v3      398d4b0eeef1380460a10c8013a76f728fb906ac
+#   actions/setup-dotnet             v6.0.0  a98b56852c35b8e3190ac28c8c2271da59106c68
+#   azure/login                      v3.1.0  a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build and publish (e.g. v0.1.3)"
+        required: false
+        default: ""
+        type: string
+      verify_only_tag:
+        description: "Attest & cosign-sign an existing GitHub Release tag without rebuilding"
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  ARTIFACT_SIGNING_ENDPOINT: "https://neu.codesigning.azure.net"
+  ARTIFACT_SIGNING_ACCOUNT: "intelligentwolf-signing"
+  ARTIFACT_SIGNING_PROFILE: "wolfviewer-public"
+  SIGNING_SUBJECT_CN: "IntelligentWolf Ltd"
 
 jobs:
-  publish:
+  build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.verify_only_tag == '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-22.04
             name: linux-x86_64
+            cef_pattern: "*_linux64_minimal.tar.bz2*"
           - os: windows-latest
             name: windows-x86_64
+            cef_pattern: "*_windows64_minimal.tar.bz2*"
           - os: macos-latest
             name: macos-arm64
+            cef_pattern: "*_macosarm64_minimal.tar.bz2*"
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         shell: bash
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      WOLFWEB_SIGN: ${{ runner.os == 'Windows' && vars.AZURE_CLIENT_ID != '' && vars.WOLFWEB_WINDOWS_SIGN == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Verify tag matches Cargo.toml version
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == v* ]] || { echo "::error::Expected tag starting with 'v', got '$TAG'"; exit 1; }
+          VER="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          [ "v$VER" = "$TAG" ] || { echo "::error::Tag $TAG does not match Cargo.toml version $VER"; exit 1; }
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
+          echo "Release version: $VER ($TAG)"
+      - name: Extension files parse
+        run: |
+          for f in extension/*.js; do node --check "$f"; done
+          python3 -m json.tool extension/manifest.json > /dev/null
+          python3 -m json.tool extension/rules.json > /dev/null
       - name: Fetch CEF
         run: |
           set -euo pipefail
-          if [ "${{ runner.os }}" != "Linux" ]; then
-            scripts/fetch-cef.sh   # Windows and macOS: CEF's standard build (WolfWeb's own is Linux-only so far)
-            exit 0
-          fi
-          # Linux: WolfWeb's own engine (build/cef/build.sh: H.264/AAC, the menu bar, the wolf logo, reported as
-          # Chrome), published by the cef workflow as the cef-<version> pre-release (cef-part.yml "Publish the CEF
-          # distribution"). No engine release for this CEF version: the release fails rather than ship the stock one.
           cef=$(awk '/^name = "cef"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
           cef=${cef#*+}
-          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -m1 -F "cef-${cef}+") \
-            || { echo "No cef-${cef}+… release yet: run the cef workflow first." >&2; exit 1; }
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -m1 -F "cef-${cef}+" || true)
+          if [ -z "$tag" ]; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              echo "No cef-${cef}+… release yet: run the cef workflow first." >&2
+              exit 1
+            fi
+            scripts/fetch-cef.sh
+            exit 0
+          fi
           dir=target/cef-release
           mkdir -p "$dir"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '*_linux64_minimal.tar.bz2*'
-          # The .sha256 file names the archive as it was built ("<sha256>  cef_binary_…+…_minimal.tar.bz2"); give the
-          # download that name back in case GitHub changed its "+" signs, then check it.
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '${{ matrix.cef_pattern }}' || true
+          if ! ls "$dir"/*.tar.bz2 >/dev/null 2>&1; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              echo "Release $tag has no Linux CEF minimal archive." >&2
+              exit 1
+            fi
+            echo "Release $tag has no ${{ matrix.cef_pattern }}; using CEF standard build."
+            scripts/fetch-cef.sh
+            exit 0
+          fi
           sum=$(ls "$dir"/*.sha256)
           name=$(awk '{print $2}' "$sum")
           asset=$(ls "$dir"/*.tar.bz2)
           [ "$(basename "$asset")" = "$name" ] || mv "$asset" "$dir/$name"
           (cd "$dir" && sha256sum -c "$(basename "$sum")")
           WOLFWEB_CEF_ARCHIVE="$dir/$name" scripts/fetch-cef.sh
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
       - name: Bundle
         run: cargo run -p xtask -- bundle --release
-      - name: Archive
+
+      - name: "Signing: .NET 8 runtime for Artifact Signing"
+        if: env.WOLFWEB_SIGN == 'true'
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: "8.0.x"
+      - name: "Signing: prepare signtool & metadata"
+        if: env.WOLFWEB_SIGN == 'true'
+        shell: pwsh
+        run: .github/scripts/wolfweb-sign-windows.ps1 -Stage prepare
+      - name: "Signing: Azure login (bundle binaries)"
+        if: env.WOLFWEB_SIGN == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: "Signing: sign all Windows bundle PE files in one batch"
+        if: env.WOLFWEB_SIGN == 'true'
+        shell: pwsh
+        run: .github/scripts/wolfweb-sign-windows.ps1 -Stage sign-bundle -BundleDir "dist\wolfweb-windows-x86_64"
+
+      - name: Archive Linux
+        if: runner.os == 'Linux'
         run: |
           mkdir -p out
-          case "${{ runner.os }}" in
-            Linux)   tar -C dist -czf "out/WolfWeb-${TAG}-${{ matrix.name }}.tar.gz" wolfweb-linux-x86_64 ;;
-            Windows) (cd dist && 7z a -tzip "../out/WolfWeb-${TAG}-${{ matrix.name }}.zip" wolfweb-windows-x86_64) ;;
-            macOS)   codesign --force --deep --sign - dist/wolfweb.app
-                     # ditto keeps the framework's symlinks, which a plain zip would break.
-                     ditto -c -k --keepParent dist/wolfweb.app "out/WolfWeb-${TAG}-${{ matrix.name }}.zip" ;;
-          esac
-          ls -la out
-      - name: Upload to the release
+          tar -C dist -czf "out/WolfWeb-${TAG}-${{ matrix.name }}.tar.gz" wolfweb-linux-x86_64
+          ls -lh out
+
+      - name: Build Windows portable zip and NSIS Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "WolfWeb $TAG" --notes "WolfWeb $TAG" || true
-          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $ver = $env:VERSION
+          $tag = $env:TAG
+          $name = "${{ matrix.name }}"
+          Push-Location dist
+          try {
+            7z a -tzip "../out/WolfWeb-$tag-$name.zip" wolfweb-windows-x86_64
+            if ($LASTEXITCODE -ne 0) { throw "7z exited with $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $makensis = $null
+          foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
+            if ($pf) {
+              $cand = Join-Path $pf "NSIS\makensis.exe"
+              if (-not $makensis -and (Test-Path -LiteralPath $cand)) { $makensis = $cand }
+            }
+          }
+          if (-not $makensis) {
+            choco install nsis -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed with $LASTEXITCODE" }
+            foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
+              if ($pf) {
+                $cand = Join-Path $pf "NSIS\makensis.exe"
+                if (-not $makensis -and (Test-Path -LiteralPath $cand)) { $makensis = $cand }
+              }
+            }
+          }
+          if (-not $makensis) { throw "makensis.exe not found" }
+          $numericBase = ($ver -split '[-+]')[0]
+          $parts = $numericBase -split '\.'
+          $viVer = "{0}.{1}.{2}.0" -f $parts[0], $parts[1], $parts[2]
+          $stageAbs = (Resolve-Path "dist\wolfweb-windows-x86_64").Path
+          $icoAbs = (Resolve-Path "resources\win\wolfweb.ico").Path
+          $licAbs = (Resolve-Path "LICENSE").Path
+          $outExe = Join-Path (Resolve-Path "out").Path "WolfWeb-$tag-$name-Setup.exe"
+          & $makensis -WX "/DVERSION=$ver" "/DVI_VERSION=$viVer" "/DSTAGE_DIR=$stageAbs" "/DICON_PATH=$icoAbs" "/DOUT_FILE=$outExe" "/DLICENSE_PATH=$licAbs" "packaging\windows\wolfweb.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited with $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $outExe)) { throw "Installer not created: $outExe" }
+          Get-ChildItem out | Format-Table Name, Length
+
+      - name: "Signing: Azure login (installer)"
+        if: env.WOLFWEB_SIGN == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: "Signing: sign Windows Setup installer"
+        if: env.WOLFWEB_SIGN == 'true'
+        shell: pwsh
+        run: .github/scripts/wolfweb-sign-windows.ps1 -Stage sign-files -Files @("out\WolfWeb-$($env:TAG)-${{ matrix.name }}-Setup.exe")
+
+      - name: Smoke test Windows NSIS Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outExe = (Resolve-Path "out\WolfWeb-$($env:TAG)-${{ matrix.name }}-Setup.exe").Path
+          $testDir = Join-Path $env:RUNNER_TEMP "wolfweb-install-test"
+          if (Test-Path -LiteralPath $testDir) { Remove-Item -Recurse -Force -LiteralPath $testDir }
+          $iproc = Start-Process -FilePath $outExe -ArgumentList "/S", "/D=$testDir" -Wait -PassThru
+          if ($iproc.ExitCode -ne 0) { throw "Silent install failed with $($iproc.ExitCode)" }
+          foreach ($f in @(
+            "wolfweb.exe", "wolfweb.exe.manifest", "wolfweb.dll", "libcef.dll",
+            "chrome_elf.dll", "wolfweb.ico", "LICENSE", "CREDITS.html",
+            "extension\manifest.json", "Uninstall.exe"
+          )) {
+            $p = Join-Path $testDir $f
+            if (-not (Test-Path -LiteralPath $p)) { throw "Missing installed file: $p" }
+          }
+          foreach ($k in @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfWeb",
+            "HKLM:\Software\Clients\StartMenuInternet\WolfWeb\Capabilities",
+            "HKLM:\Software\Classes\WolfWebHTML\shell\open\command"
+          )) {
+            if (-not (Test-Path -LiteralPath $k)) { throw "Missing registry key: $k" }
+          }
+          $regApp = (Get-ItemProperty -Path "HKLM:\Software\RegisteredApplications" -Name "WolfWeb").WolfWeb
+          if ($regApp -ne "Software\Clients\StartMenuInternet\WolfWeb\Capabilities") {
+            throw "Unexpected RegisteredApplications value: $regApp"
+          }
+          $uninst = Join-Path $testDir "Uninstall.exe"
+          $uproc = Start-Process -FilePath $uninst -ArgumentList "/S", "_?=$testDir" -Wait -PassThru
+          if ($uproc.ExitCode -ne 0) { throw "Silent uninstall failed with $($uproc.ExitCode)" }
+          if (Test-Path -LiteralPath (Join-Path $testDir "wolfweb.exe")) { throw "Uninstall left wolfweb.exe behind" }
+          foreach ($k in @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfWeb",
+            "HKLM:\Software\Clients\StartMenuInternet\WolfWeb",
+            "HKLM:\Software\Classes\WolfWebHTML"
+          )) {
+            if (Test-Path -LiteralPath $k) { throw "Uninstall left registry key behind: $k" }
+          }
+          if ($null -ne (Get-ItemProperty -Path "HKLM:\Software\RegisteredApplications" -Name "WolfWeb" -ErrorAction SilentlyContinue)) {
+            throw "Uninstall left RegisteredApplications\WolfWeb behind"
+          }
+          Remove-Item -Recurse -Force -LiteralPath $testDir -ErrorAction SilentlyContinue
+          Write-Host "Windows NSIS installer smoke test passed."
+
+      - name: Build macOS DMG and zip
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p out
+          packaging/macos/build-dmg.sh dist/wolfweb.app "$TAG" "${{ matrix.name }}" out
+          codesign --force --deep --sign - dist/wolfweb.app
+          # ditto keeps the framework's symlinks, which a plain zip would break.
+          ditto -c -k --keepParent dist/wolfweb.app "out/WolfWeb-${TAG}-${{ matrix.name }}.zip"
+          ls -lh out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wolfweb-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  linux-packages:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          sparse-checkout: |
+            .github/scripts
+            packaging/linux
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wolfweb-linux-x86_64
+          path: in
+      - name: Build and install-test deb, rpm, arch packages and hashed repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          TB="WolfWeb-${TAG}-linux-x86_64.tar.gz"
+          test -s "in/$TB" || { echo "::error::missing in/$TB"; ls -la in; exit 1; }
+          IN="$PWD/in"
+          S="$PWD/.github/scripts"
+          OUT="$PWD/packages"
+          REPO_IN="$PWD/repo-in"
+          REPO_STAGE="$PWD/repo-stage"
+          mkdir -p "$OUT" "$REPO_IN"
+          U="$(id -u):$(id -g)"
+
+          echo "::group::deb (Ubuntu 22.04)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" ubuntu:22.04 bash -c "set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y dpkg-dev file binutils xz-utils >/dev/null
+            /s/wolfweb-deb-runtime-libs.sh /in/$TB
+            /s/wolfweb-linux-packages.sh deb /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::rpm (Fedora)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" fedora:latest bash -c "set -euo pipefail
+            dnf --setopt=retries=5 -y -q install rpm-build file binutils findutils xz tar >/dev/null
+            /s/wolfweb-linux-packages.sh rpm /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::arch (Arch Linux, makepkg as a normal user)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel file binutils >/dev/null
+            pacman -Fy >/dev/null
+            useradd -m b; mkdir -p /tmp/o; chown b /tmp/o
+            su b -c '/s/wolfweb-linux-packages.sh arch /in/$TB $V /tmp/o'
+            cp /tmp/o/*.pkg.tar.zst /out/
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          DEB="wolfweb_${V}_amd64.deb"
+          RPM="wolfweb-${V}-1.x86_64.rpm"
+          ARCH="wolfweb-${V}-1-x86_64.pkg.tar.zst"
+          for f in "$DEB" "$RPM" "$ARCH"; do
+            [ -s "$OUT/$f" ] || { echo "::error::missing $f"; ls -la "$OUT"; exit 1; }
+          done
+
+          VERIFY_CMD='set -euo pipefail
+            test -x /usr/bin/wolfweb
+            test -f /opt/wolfweb/etc/wolfweb-package
+            test -u /opt/wolfweb/chrome-sandbox
+            ldd /opt/wolfweb/wolfweb /opt/wolfweb/libcef.so /opt/wolfweb/libvk_swiftshader.so /opt/wolfweb/libvulkan.so.1 > /tmp/ldd.txt
+            if grep "not found" /tmp/ldd.txt; then echo "::error::missing shared libraries"; exit 1; fi'
+
+          echo "::group::Direct package install tests"
+          docker run --rm -v "$OUT:/out:ro" ubuntu:22.04 bash -c "set -euo pipefail; export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y /out/$DEB >/dev/null
+            $VERIFY_CMD
+            echo deb OK"
+          docker run --rm -v "$OUT:/out:ro" fedora:latest bash -c "set -euo pipefail
+            dnf --setopt=retries=5 -y -q install /out/$RPM >/dev/null
+            $VERIFY_CMD
+            echo rpm OK"
+          docker run --rm -v "$OUT:/out:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Syu --noconfirm >/dev/null
+            pacman -U --noconfirm /out/$ARCH >/dev/null
+            $VERIFY_CMD
+            echo arch OK"
+          echo "::endgroup::"
+
+          echo "::group::Hashed repository build + HTTP install verification"
+          cp -f "$OUT/$DEB" "$OUT/$RPM" "$OUT/$ARCH" "$IN/$TB" "$REPO_IN/"
+          PORT=18765
+          WOLFWEB_LINUX_REPO_URL="http://127.0.0.1:${PORT}" \
+            packaging/linux/build-linux-repos.sh "$REPO_IN" "$V" "$REPO_STAGE" --ephemeral-test-key
+          python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$REPO_STAGE" >/dev/null 2>&1 &
+          HTTP_PID=$!
+          trap 'kill "$HTTP_PID" 2>/dev/null || true' EXIT
+          sleep 1
+          docker run --rm --network=host ubuntu:22.04 bash -c "set -euo pipefail; export DEBIAN_FRONTEND=noninteractive
+            for try in 1 2 3; do apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update >/dev/null && break; rm -rf /var/lib/apt/lists/*; sleep 10; [ \$try -lt 3 ]; done
+            apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes install -y --no-install-recommends curl ca-certificates >/dev/null
+            install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL http://127.0.0.1:${PORT}/wolfweb-archive-keyring.gpg -o /etc/apt/keyrings/wolfweb.gpg
+            chmod 644 /etc/apt/keyrings/wolfweb.gpg
+            printf 'Types: deb\nURIs: http://127.0.0.1:${PORT}/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/wolfweb.gpg\n' > /etc/apt/sources.list.d/wolfweb.sources
+            apt-get -o Acquire::By-Hash=yes -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/etc/apt/sources.list.d -o APT::Get::List-Cleanup=0 update
+            apt-get install -y wolfweb >/dev/null
+            $VERIFY_CMD
+            echo apt hashed repo OK"
+          docker run --rm --network=host fedora:latest bash -c "set -euo pipefail
+            curl -fsSL http://127.0.0.1:${PORT}/wolfweb.repo -o /etc/yum.repos.d/wolfweb.repo
+            rpm --import http://127.0.0.1:${PORT}/wolfweb-archive-key.asc
+            dnf --disablerepo='*' --enablerepo=wolfweb makecache -y >/dev/null
+            dnf -y -q install wolfweb >/dev/null
+            $VERIFY_CMD
+            echo rpm hashed repo OK"
+          kill "$HTTP_PID" 2>/dev/null || true
+          trap - EXIT
+          echo "::endgroup::"
+          ls -lh "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wolfweb-linux-packages
+          path: packages/*
+          if-no-files-found: error
+
+  publish:
+    needs: [build, linux-packages]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.linux-packages.result == 'success' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          sparse-checkout: |
+            build/release-notes-*.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Assert all expected release files exist
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          expected=(
+            "WolfWeb-${TAG}-linux-x86_64.tar.gz"
+            "wolfweb_${V}_amd64.deb"
+            "wolfweb-${V}-1.x86_64.rpm"
+            "wolfweb-${V}-1-x86_64.pkg.tar.zst"
+            "WolfWeb-${TAG}-windows-x86_64-Setup.exe"
+            "WolfWeb-${TAG}-windows-x86_64.zip"
+            "WolfWeb-${TAG}-macos-arm64.dmg"
+            "WolfWeb-${TAG}-macos-arm64.zip"
+          )
+          for f in "${expected[@]}"; do
+            [ -s "release-assets/$f" ] || { echo "::error::missing or empty release asset: $f"; ls -la release-assets; exit 1; }
+          done
+          ls -lh release-assets
+      - name: Create or update GitHub Release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            NOTES_FILE="build/release-notes-${TAG}.md"
+            if [ -f "$NOTES_FILE" ]; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "WolfWeb $TAG" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "WolfWeb $TAG" --notes "WolfWeb $TAG"
+            fi
+          fi
+          gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
 
   verify:
-    needs: publish
-    runs-on: ubuntu-latest
+    needs: [publish]
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.verify_only_tag != '')) }}
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
       id-token: write
       attestations: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.ref_name }}
     steps:
+      - name: Resolve target release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.verify_only_tag }}" ]]; then
+            TAG="${{ inputs.verify_only_tag }}"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          [[ "$TAG" == v* ]] || { echo "::error::Expected release tag starting with 'v', got '$TAG'"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Download the release's files
         run: |
-          mkdir dist
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
-          ls -la dist
+          mkdir -p dist
+          gh release download "${{ steps.meta.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --dir dist --clobber
+          rm -f dist/SHA256SUMS dist/SHA256SUMS.txt dist/*.cosign.bundle
+          ls -lh dist
       - name: Compute SHA-256 checksums
         run: |
-          cd dist
-          sha256sum -- * > SHA256SUMS
+          (cd dist && LC_ALL=C sha256sum -- *) > SHA256SUMS
+          cp SHA256SUMS SHA256SUMS.txt
           cat SHA256SUMS
       - name: Generate build-provenance attestation
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
@@ -111,14 +500,100 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
         with:
-          cosign-release: 'v2.4.1'
+          cosign-release: "v2.4.1"
       - name: Sign every file with cosign (keyless)
         run: |
+          cp SHA256SUMS SHA256SUMS.txt dist/
           cd dist
           for f in *; do
-            [ "$f" = "SHA256SUMS" ] && continue
+            [[ "$f" == *.cosign.bundle ]] && continue
             cosign sign-blob --yes --bundle "${f}.cosign.bundle" "$f"
           done
-          cosign sign-blob --yes --bundle SHA256SUMS.cosign.bundle SHA256SUMS
+          ls -lh *.cosign.bundle
       - name: Upload checksums and signatures
-        run: gh release upload "$TAG" dist/SHA256SUMS dist/*.cosign.bundle --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          gh release upload "${{ steps.meta.outputs.tag }}" \
+            dist/SHA256SUMS \
+            dist/SHA256SUMS.txt \
+            dist/*.cosign.bundle \
+            --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Update release notes with verification instructions
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release_meta.json
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, time
+          meta = json.loads(pathlib.Path("release_meta.json").read_text(encoding="utf-8"))
+          rel_id = meta["id"]
+          text = (meta.get("body") or "").rstrip()
+          text = re.sub(r"\n*---\n+## Verifying this release[\s\S]*$", "", text).rstrip()
+          repo = os.environ["GITHUB_REPOSITORY"]
+          verify_block = f"""
+
+          ---
+
+          ## Verifying this release
+
+          Every release file is signed with [cosign](https://docs.sigstore.dev/) keyless OIDC (signing identity anchored to this repository's release workflow, Sigstore Fulcio CA, and the Rekor transparency log) and carries a [SLSA v1.0 build provenance](https://slsa.dev/spec/v1.0/provenance) attestation.
+
+          **Verify the SHA-256 checksum:**
+          ```bash
+          sha256sum -c SHA256SUMS --ignore-missing
+          ```
+          On macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing` · On Windows (PowerShell): `Get-FileHash .\\<file> -Algorithm SHA256`
+
+          **Verify the SLSA build provenance:**
+          ```bash
+          gh attestation verify <file> --repo {repo}
+          ```
+
+          **Verify the cosign OIDC signature:**
+          ```bash
+          cosign verify-blob \\
+            --bundle <file>.cosign.bundle \\
+            --certificate-identity-regexp 'https://github.com/{repo}/\\.github/workflows/release\\.yml@.*' \\
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\
+            <file>
+          ```"""
+          payload = json.dumps({"body": text + verify_block + "\n"})
+          for attempt in (1, 2, 3):
+              proc = subprocess.run(
+                  ["gh", "api", "-X", "PATCH", f"repos/{repo}/releases/{rel_id}", "--input", "-"],
+                  input=payload,
+                  text=True,
+              )
+              if proc.returncode == 0:
+                  raise SystemExit(0)
+              time.sleep(5)
+          raise SystemExit(1)
+          PY
+
+  linux-repos:
+    needs: [verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && vars.WOLFWEB_PUBLISH_GH_PAGES_REPO == 'true' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      LINUX_REPO_GPG_PRIVATE_KEY: ${{ secrets.LINUX_REPO_GPG_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - name: Import signing key & publish hashed Linux repositories to gh-pages
+        run: |
+          set -euo pipefail
+          [ -n "$LINUX_REPO_GPG_PRIVATE_KEY" ] || { echo "::error::LINUX_REPO_GPG_PRIVATE_KEY secret is empty"; exit 1; }
+          REL_HOME="$(mktemp -d)"
+          trap 'rm -rf "$REL_HOME"' EXIT
+          mkdir -p "$REL_HOME/keys/gnupg"
+          chmod 700 "$REL_HOME/keys/gnupg"
+          export GNUPGHOME="$REL_HOME/keys/gnupg"
+          printf '%s\n' "$LINUX_REPO_GPG_PRIVATE_KEY" | gpg --batch --import
+          FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
+          [ -n "$FPR" ] || { echo "::error::could not determine GPG fingerprint"; exit 1; }
+          printf '%s\n' "$FPR" > "$REL_HOME/keys/linux-repo-key.fpr"
+          export FPR
+          packaging/linux/publish-linux-repos.sh "${TAG#v}" --release-home "$REL_HOME" --target gh-pages

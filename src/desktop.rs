@@ -24,10 +24,19 @@ pub fn set_desktop_name() {
     }
 }
 
+/// Return true when running from a system-installed package (e.g. .deb, .rpm, .pkg.tar.zst) that already
+/// provides `/usr/share/applications/wolfweb.desktop` and marks its install directory with `etc/wolfweb-package`.
+fn is_system_packaged(exe: &std::path::Path, system_desktop: &std::path::Path) -> bool {
+    exe.parent().is_some_and(|d| d.join("etc/wolfweb-package").is_file()) && system_desktop.is_file()
+}
+
 /// Install or update ~/.local/share/applications/wolfweb.desktop and the wolf icons. Browser process only.
 pub fn install_desktop_entry() {
     let Some(data) = dirs::data_dir() else { return };
     let Ok(exe) = std::env::current_exe() else { return };
+    if is_system_packaged(&exe, std::path::Path::new("/usr/share/applications/wolfweb.desktop")) {
+        return;
+    }
     for (size, png) in ICONS {
         let dir = data.join(format!("icons/hicolor/{size}x{size}/apps"));
         let file = dir.join("wolfweb.png");
@@ -79,7 +88,7 @@ fn desktop_entry(exe: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::desktop_entry;
+    use super::{desktop_entry, is_system_packaged};
 
     #[test]
     fn exec_is_quoted_when_needed() {
@@ -87,5 +96,21 @@ mod tests {
         assert!(desktop_entry("/home/me/My Apps/wolfweb").contains("Exec=\"/home/me/My Apps/wolfweb\" %U\n"));
         assert!(desktop_entry("/a$b/wolfweb").contains("Exec=\"/a\\$b/wolfweb\" %U\n"));
         assert!(desktop_entry("/x").contains("Icon=wolfweb\n"));
+    }
+
+    #[test]
+    fn skips_user_entry_when_system_package_marker_and_desktop_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("opt/wolfweb");
+        let exe = app.join("wolfweb");
+        let sys_desktop = dir.path().join("usr/share/applications/wolfweb.desktop");
+        std::fs::create_dir_all(app.join("etc")).unwrap();
+        std::fs::create_dir_all(sys_desktop.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        assert!(!is_system_packaged(&exe, &sys_desktop));
+        std::fs::write(app.join("etc/wolfweb-package"), b"system").unwrap();
+        assert!(!is_system_packaged(&exe, &sys_desktop));
+        std::fs::write(&sys_desktop, b"[Desktop Entry]\n").unwrap();
+        assert!(is_system_packaged(&exe, &sys_desktop));
     }
 }
