@@ -109,11 +109,12 @@ pages|gh-pages)
   gh release upload "v${VERSION}" "$META_TAR" --repo "$GH_REPO" --clobber
 
   echo "== Ensuring GitHub Pages is configured for workflow artifact deployment"
-  PAGES_TYPE="$(gh api "repos/$GH_REPO/pages" --jq .build_type 2>/dev/null || true)"
-  if [[ -z "$PAGES_TYPE" ]]; then
+  if PAGES_TYPE="$(gh api "repos/$GH_REPO/pages" --jq .build_type 2>/dev/null)"; then
+    if [[ "$PAGES_TYPE" != "workflow" ]]; then
+      gh api "repos/$GH_REPO/pages" -X PUT -f build_type=workflow >/dev/null
+    fi
+  else
     gh api "repos/$GH_REPO/pages" -X POST -f build_type=workflow >/dev/null
-  elif [[ "$PAGES_TYPE" != "workflow" ]]; then
-    gh api "repos/$GH_REPO/pages" -X PUT -f build_type=workflow >/dev/null
   fi
 
   echo "== Dispatching pages-linux-repo.yml for v${VERSION}"
