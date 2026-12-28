@@ -25,6 +25,8 @@
   async function wanted() {
     const { features, statusBarHidden, engine } = await chrome.storage.local.get({ features: {}, statusBarHidden: [], engine: {} });
     if (engine && engine.nativeStatusBar) return false; // the engine's own strip shows it
+    const tv = await chrome.runtime.sendMessage({ tvBar: "status" }).catch(() => null);
+    if (tv && tv.active) return false; // don't overlay the status bar on Entertainment Mode video
     const on = (features || {}).statusBar !== false;
     return on && !(statusBarHidden || []).includes(site);
   }

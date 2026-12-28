@@ -67,3 +67,187 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
   chrome.tabs.sendMessage(tabId, { zoomChanged: newZoomFactor }).catch(() => {});
 });
+
+// ── Entertainment Mode (Firestick-style launcher & in-channel TV bar) ─────────────────────────────────────────────
+const TV_HUB_URL = chrome.runtime.getURL("entertainment.html");
+const NEWTAB_URL = chrome.runtime.getURL("newtab.html");
+let tvQueue = Promise.resolve();
+const tvSerial = (job) => (tvQueue = tvQueue.then(job, job));
+
+async function getTvState() {
+  const { tvTabs, tvPrevWindowState } = await chrome.storage.session.get({
+    tvTabs: {},
+    tvPrevWindowState: {},
+  });
+  return { tvTabs: tvTabs || {}, tvPrevWindowState: tvPrevWindowState || {} };
+}
+
+async function notifyTvFullscreen(windowId, fullscreen) {
+  const { tvTabs } = await getTvState();
+  const ids = Object.keys(tvTabs).map(Number).filter(Number.isFinite);
+  if (!ids.length) return;
+  const tabs = await chrome.tabs.query({ windowId }).catch(() => []);
+  for (const t of tabs) {
+    if (tvTabs[t.id]) {
+      chrome.tabs.sendMessage(t.id, { tvFullscreenChanged: fullscreen }).catch(() => {});
+    }
+  }
+}
+
+async function setWindowFullscreen(windowId, wantFullscreen) {
+  const win = await chrome.windows.get(windowId);
+  const state = await getTvState();
+  let updated = win;
+  if (wantFullscreen) {
+    if (win.state !== "fullscreen") {
+      state.tvPrevWindowState[windowId] = win.state === "maximized" ? "maximized" : "normal";
+      await chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState });
+      updated = await chrome.windows.update(windowId, { state: "fullscreen" });
+    }
+  } else {
+    const restore = state.tvPrevWindowState[windowId] || "normal";
+    if (windowId in state.tvPrevWindowState) {
+      delete state.tvPrevWindowState[windowId];
+      await chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState });
+    }
+    if (win.state === "fullscreen") {
+      updated = await chrome.windows.update(windowId, { state: restore });
+    }
+  }
+  const fullscreen = updated.state === "fullscreen";
+  await notifyTvFullscreen(windowId, fullscreen);
+  return { ok: true, fullscreen, windowState: updated.state };
+}
+
+function validHttpUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleTvMode(msg, sender) {
+  if (sender.id !== chrome.runtime.id || !sender.tab) return { ok: false, error: "Forbidden." };
+  if (!(sender.url || "").startsWith(TV_HUB_URL)) return { ok: false, error: "Forbidden." };
+  const tab = sender.tab;
+  const cmd = msg.tvMode;
+
+  if (cmd === "get-state") {
+    const win = await chrome.windows.get(tab.windowId);
+    return { ok: true, fullscreen: win.state === "fullscreen", windowState: win.state };
+  }
+  if (cmd === "set-fullscreen") {
+    return setWindowFullscreen(tab.windowId, !!msg.fullscreen);
+  }
+  if (cmd === "toggle-fullscreen") {
+    const win = await chrome.windows.get(tab.windowId);
+    return setWindowFullscreen(tab.windowId, win.state !== "fullscreen");
+  }
+  if (cmd === "launch") {
+    const url = validHttpUrl(msg.url);
+    if (!url) return { ok: false, error: "Only http:// and https:// channel links can be opened." };
+    const win = await chrome.windows.get(tab.windowId);
+    let targetId = tab.id;
+    if (msg.newTab) {
+      const created = await chrome.tabs.create({ windowId: tab.windowId, url, active: true, index: tab.index + 1 });
+      targetId = created.id;
+    } else {
+      await chrome.tabs.update(tab.id, { url });
+    }
+    const { tvTabs } = await getTvState();
+    tvTabs[targetId] = true;
+    await chrome.storage.session.set({ tvTabs });
+    return { ok: true, tabId: targetId, fullscreen: win.state === "fullscreen" };
+  }
+  if (cmd === "exit") {
+    return exitTvTab(tab);
+  }
+  return { ok: false, error: "Unknown TV mode command." };
+}
+
+async function exitTvTab(tab) {
+  const { tvTabs } = await getTvState();
+  delete tvTabs[tab.id];
+  await chrome.storage.session.set({ tvTabs });
+  const winTabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
+  const anyOtherTv = winTabs.some((t) => t.id !== tab.id && tvTabs[t.id]);
+  if (!anyOtherTv) {
+    await setWindowFullscreen(tab.windowId, false).catch(() => {});
+  }
+  await chrome.tabs.update(tab.id, { url: NEWTAB_URL });
+  return { ok: true };
+}
+
+async function handleTvBar(msg, sender) {
+  if (sender.id !== chrome.runtime.id || !sender.tab) return { ok: false, error: "Forbidden." };
+  const tab = sender.tab;
+  const cmd = msg.tvBar;
+  const { tvTabs } = await getTvState();
+  const active = !!tvTabs[tab.id];
+
+  if (cmd === "status") {
+    if (!active) return { ok: true, active: false, fullscreen: false };
+    const win = await chrome.windows.get(tab.windowId);
+    return { ok: true, active: true, fullscreen: win.state === "fullscreen" };
+  }
+  if (!active) return { ok: false, error: "This tab isn't in Entertainment Mode." };
+  if (cmd === "hub") {
+    await chrome.tabs.update(tab.id, { url: TV_HUB_URL });
+    return { ok: true };
+  }
+  if (cmd === "toggle-fullscreen") {
+    const win = await chrome.windows.get(tab.windowId);
+    return setWindowFullscreen(tab.windowId, win.state !== "fullscreen");
+  }
+  if (cmd === "exit") {
+    return exitTvTab(tab);
+  }
+  return { ok: false, error: "Unknown TV bar command." };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg) return;
+  if (typeof msg.tvMode === "string") {
+    tvSerial(() => handleTvMode(msg, sender)).then(reply, (e) => reply({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+  if (typeof msg.tvBar === "string") {
+    tvSerial(() => handleTvBar(msg, sender)).then(reply, (e) => reply({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tvSerial(async () => {
+    const { tvTabs } = await getTvState();
+    if (tabId in tvTabs) {
+      delete tvTabs[tabId];
+      await chrome.storage.session.set({ tvTabs });
+    }
+  });
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (!change.url) return;
+  if (change.url.startsWith(NEWTAB_URL) || change.url.startsWith("chrome://newtab")) {
+    tvSerial(async () => {
+      const { tvTabs } = await getTvState();
+      if (tabId in tvTabs) {
+        delete tvTabs[tabId];
+        await chrome.storage.session.set({ tvTabs });
+      }
+    });
+  }
+});
+
+chrome.windows.onRemoved.addListener((windowId) => {
+  tvSerial(async () => {
+    const { tvPrevWindowState } = await getTvState();
+    if (windowId in tvPrevWindowState) {
+      delete tvPrevWindowState[windowId];
+      await chrome.storage.session.set({ tvPrevWindowState });
+    }
+  });
+});

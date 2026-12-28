@@ -18,6 +18,10 @@ they do in Chrome. It wears WolfMail's colours and type, and keeps everything on
 - **Google search** from the address bar and from WolfWeb's new-tab page, with your most-visited sites below it.
 - **Backgrounds** (new-tab page → Customise): Wikimedia Commons' picture of the day (credited), a different photo from
   your Pictures folder each day, or a picture you choose.
+- **Entertainment mode** — a Firestick-style full-screen TV launcher with your favourite subscription services (Prime
+  Video, Netflix, Disney+, Apple TV+, YouTube) and free live TV & movie channels (Pluto TV, Plex, Tubi, BBC iPlayer,
+  ITVX, Channel 4, U, Arte.tv, NASA+, Sky News Live, and more), arrow-key remote navigation, custom channels, and an
+  auto-hiding top-edge bar to jump back to channels or exit full screen anytime.
 - **Your own newspaper** — *The WolfWeb Daily*: pick your interests and news feeds and WolfWeb lays out a broadsheet
   front page; print it or download it as a PDF.
 - **Bring your stuff** — bookmarks (including Vivaldi Speed Dials), history, pinned tabs and your list of extensions from Vivaldi,
@@ -27,8 +31,8 @@ they do in Chrome. It wears WolfMail's colours and type, and keeps everything on
   **command chains** run several commands one after another.
 - **Side panel** — notes, web panels (any site kept beside the page you're on) and WolfMail.
 - **Tabs your way** — vertical tabs, split view (two tabs side by side), tab groups, pinned and muted tabs, tab search,
-  memory saver, private windows, and your windows and tabs reopened next time. Pinned tabs always come back at the page
-  you pinned them on; only unpinning one takes it away.
+  memory saver, private windows, and your windows and tabs reopened next time. Pinned tabs come back at the page
+  you pinned them on until you close or unpin them.
 - **Bookmarks as icons** — WolfWeb settings can show the bookmarks bar as page icons only, with each name in its
   tooltip.
 - **Mouse gestures** — hold `Alt` and drag: ← back, → forward, ↓ new tab, ↓→ close tab, ↑↓ reload, ↑ top of page.

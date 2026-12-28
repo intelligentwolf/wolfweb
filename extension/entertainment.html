@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WolfWeb Entertainment</title>
+  <link rel="icon" href="icons/entertainment-32.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="entertainment.css">
+</head>
+<body class="tv-body">
+  <div class="tv-ambient" id="tv-ambient" aria-hidden="true"></div>
+
+  <header class="tv-topbar">
+    <div class="tv-brand">
+      <img src="icons/entertainment-64.png" alt="" width="36" height="36">
+      <div>
+        <span class="tv-brand-title font-title">WolfWeb TV</span>
+        <span class="tv-brand-sub">Entertainment Mode</span>
+      </div>
+    </div>
+
+    <div class="tv-search-wrap" role="search">
+      <label for="channel-search" class="sr-only">Find a channel</label>
+      <svg class="tv-search-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+        <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M13 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <input id="channel-search" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Find a channel (press /)" aria-label="Find a channel">
+    </div>
+
+    <div class="tv-actions">
+      <span id="tv-clock" class="tv-clock" aria-label="Current time">--:--</span>
+      <button id="add-channel-btn" class="tv-btn tv-btn-ghost nav-focusable" type="button">
+        <span aria-hidden="true">+</span> Add channel
+      </button>
+      <button id="fullscreen-btn" class="tv-btn tv-btn-ghost nav-focusable" type="button" aria-pressed="false">
+        <span id="fullscreen-icon" aria-hidden="true">⛶</span>
+        <span id="fullscreen-label">Full screen</span>
+      </button>
+      <button id="exit-btn" class="tv-btn tv-btn-exit nav-focusable" type="button">
+        <span aria-hidden="true">✕</span> Exit
+      </button>
+    </div>
+  </header>
+
+  <main class="tv-main">
+    <div class="tv-alerts">
+      <div id="error" class="tv-alert tv-alert-err" role="alert" aria-live="assertive" hidden>
+        <span id="error-text"></span>
+        <button id="error-dismiss" class="tv-alert-close" type="button" aria-label="Dismiss error">×</button>
+      </div>
+    </div>
+
+    <section id="hero" class="tv-hero" aria-label="Featured channel">
+      <div class="tv-hero-badge-wrap">
+        <div id="hero-logo" class="tv-hero-logo" aria-hidden="true"></div>
+      </div>
+      <div class="tv-hero-copy">
+        <div class="tv-hero-meta">
+          <span id="hero-access" class="tv-badge"></span>
+          <span id="hero-category" class="tv-hero-cat"></span>
+        </div>
+        <h1 id="hero-title" class="tv-hero-title font-title">WolfWeb Entertainment</h1>
+        <p id="hero-desc" class="tv-hero-desc">Choose a channel with your mouse or arrow keys and press Enter to watch in full screen.</p>
+        <div class="tv-hero-actions">
+          <button id="hero-watch" class="tv-btn tv-btn-primary nav-focusable" type="button">
+            <span aria-hidden="true">▶</span> Watch now
+          </button>
+          <button id="hero-fav" class="tv-btn tv-btn-ghost nav-focusable" type="button" aria-pressed="false">
+            <span id="hero-fav-icon" aria-hidden="true">☆</span>
+            <span id="hero-fav-label">Pin to My Channels</span>
+          </button>
+          <button id="hero-newtab" class="tv-btn tv-btn-ghost nav-focusable" type="button">
+            <span aria-hidden="true">↗</span> Open in new tab
+          </button>
+          <button id="hero-remove" class="tv-btn tv-btn-danger-ghost nav-focusable" type="button" hidden>
+            Remove channel
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tv-filters" aria-label="Channel categories" id="filter-bar"></nav>
+
+    <div id="rows" class="tv-rows" aria-live="off"></div>
+
+    <section id="empty-state" class="tv-empty" hidden>
+      <h2 class="font-title">No matching channels</h2>
+      <p class="tv-empty-text">Try another search or add your own streaming site.</p>
+      <div class="tv-empty-actions">
+        <button id="empty-clear" class="tv-btn tv-btn-ghost nav-focusable" type="button">Clear search</button>
+        <button id="empty-add" class="tv-btn tv-btn-primary nav-focusable" type="button">+ Add custom channel</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="tv-footer">
+    <p class="tv-hints">
+      <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+      <span><kbd>Enter</kbd> Watch</span>
+      <span><kbd>S</kbd> Pin / Unpin</span>
+      <span><kbd>F</kbd> / <kbd>F11</kbd> Full screen</span>
+      <span><kbd>/</kbd> Search</span>
+      <span><kbd>Esc</kbd> Exit</span>
+      <span class="tv-tip">Tip: inside any channel, move your mouse to the top edge (or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) for the TV bar.</span>
+    </p>
+  </footer>
+
+  <p id="status" class="tv-toast" role="status" aria-live="polite" hidden></p>
+
+  <!-- Add Custom Channel dialog (WAI-ARIA modal pattern) -->
+  <div id="add-modal" class="tv-modal-backdrop" hidden>
+    <div class="tv-modal" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+      <div class="tv-modal-head">
+        <h2 id="add-modal-title" class="font-title">Add custom channel</h2>
+        <button id="add-close" class="tv-modal-close" type="button" aria-label="Close dialog">×</button>
+      </div>
+      <form id="add-form" novalidate>
+        <div class="tv-field">
+          <label for="custom-name">Channel name</label>
+          <input id="custom-name" name="name" type="text" maxlength="60" autocomplete="off"
+                 placeholder="e.g. Jellyfin Home" aria-describedby="custom-name-err">
+          <p id="custom-name-err" class="tv-field-err" hidden></p>
+        </div>
+
+        <div class="tv-field">
+          <label for="custom-url">Web address</label>
+          <input id="custom-url" name="url" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://example.com" aria-describedby="custom-url-err">
+          <p id="custom-url-err" class="tv-field-err" hidden></p>
+        </div>
+
+        <div class="tv-field-row">
+          <div class="tv-field">
+            <label for="custom-category">Row</label>
+            <select id="custom-category" name="category">
+              <option value="custom">Custom</option>
+              <option value="popular">Popular Streaming</option>
+              <option value="free-nosignup">Free — No Signup</option>
+              <option value="free-broadcast">Free Broadcast &amp; UK</option>
+              <option value="news-sport">Live News &amp; Sport</option>
+              <option value="music-gaming">Music &amp; Gaming</option>
+            </select>
+          </div>
+
+          <div class="tv-field">
+            <label for="custom-access">Access</label>
+            <select id="custom-access" name="access">
+              <option value="custom">Custom</option>
+              <option value="free-nosignup">Free · No signup</option>
+              <option value="free">Free</option>
+              <option value="freemium">Free + Paid</option>
+              <option value="subscription">Subscription</option>
+            </select>
+          </div>
+
+          <div class="tv-field tv-field-color">
+            <label for="custom-color">Colour</label>
+            <input id="custom-color" name="color" type="color" value="#c41e1e">
+          </div>
+        </div>
+
+        <div class="tv-field">
+          <label for="custom-desc">Short description (optional)</label>
+          <input id="custom-desc" name="description" type="text" maxlength="120" autocomplete="off"
+                 placeholder="e.g. Movies and series from my home server">
+        </div>
+
+        <div class="tv-modal-actions">
+          <button id="add-cancel" class="tv-btn tv-btn-ghost" type="button">Cancel</button>
+          <button id="add-save" class="tv-btn tv-btn-primary" type="submit">Add channel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Remove Custom Channel confirmation alertdialog -->
+  <div id="remove-modal" class="tv-modal-backdrop" hidden>
+    <div class="tv-modal tv-modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="remove-modal-title" aria-describedby="remove-modal-desc">
+      <h2 id="remove-modal-title" class="font-title">Remove custom channel?</h2>
+      <p id="remove-modal-desc" class="tv-modal-desc"></p>
+      <div class="tv-modal-actions">
+        <button id="remove-cancel" class="tv-btn tv-btn-ghost" type="button">Cancel</button>
+        <button id="remove-confirm" class="tv-btn tv-btn-danger" type="button">Remove</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="entertainment.js"></script>
+</body>
+</html>

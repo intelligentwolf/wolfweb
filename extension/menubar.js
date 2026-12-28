@@ -30,7 +30,7 @@ const WOLFWEB_MENUBAR = (() => {
       page("Bring your bookmarks from another browser", "import.html"),
     ] },
     { title: "Tools", items: [
-      page("📰 Your newspaper", "daily.html"), cmd("Downloads  (Ctrl+J)", "downloads"), cmd("History  (Ctrl+H)", "history"),
+      page("📰 Your newspaper", "daily.html"), page("📺 Entertainment mode", "entertainment.html"), cmd("Downloads  (Ctrl+J)", "downloads"), cmd("History  (Ctrl+H)", "history"),
       cmd("Passwords", "passwords"), cmd("Extensions", "extensions"), open("Get extensions (Chrome Web Store)", "https://chromewebstore.google.com/category/extensions"),
       page("Command chains", "chains.html"), cmd("Task manager  (Shift+Esc)", "task-manager"), cmd("Developer tools  (Ctrl+Shift+I)", "dev-tools"),
       cmd("Clear browsing data…  (Ctrl+Shift+Del)", "clear-browsing-data"), page("WolfWeb settings", "settings.html"), cmd("All settings", "settings"),
@@ -44,8 +44,9 @@ const WOLFWEB_MENUBAR = (() => {
       open("♥ Sponsor WolfWeb", "https://github.com/sponsors/intelligentwolf"), cmd("About WolfWeb", "about"),
     ] },
   ];
-  // Straight to the page (no menu address), so the button shows the newspaper icon once the paper has been opened.
+  // Straight to the page (no menu address), so each button shows its icon once opened.
   const DAILY = { title: "📰 Daily", url: chrome.runtime.getURL("daily.html") };
+  const ENTERTAINMENT = { title: "📺 Entertainment", url: chrome.runtime.getURL("entertainment.html") };
 
   async function barId() {
     const [root] = await chrome.bookmarks.getTree();
@@ -67,14 +68,14 @@ const WOLFWEB_MENUBAR = (() => {
     return found.length === menuBarIds.length;
   }
 
-  /** Make the menus and/or the Daily button match the switches. Rebuilds both so their order stays right. */
+  /** Make the menus and/or the Daily and Entertainment buttons match the switches. Rebuilds all so their order stays right. */
   async function sync() {
     const f = await WOLFWEB_FEATURES.get();
     // The built-in menu bar replaces the bookmarks-bar menus (its own switch is the same "Menu bar" setting).
     const menus = f.menuBar && !(await WOLFWEB_ENGINE.nativeMenuBar());
-    const want = (menus ? MENUS.length : 0) + (f.dailyButton ? 1 : 0);
+    const want = (menus ? MENUS.length : 0) + (f.dailyButton ? 1 : 0) + (f.entertainmentButton ? 1 : 0);
     const { menuBarIds, menuBarShape } = await chrome.storage.local.get({ menuBarIds: [], menuBarShape: "" });
-    const shape = `${menus}-${f.dailyButton}-v2`;
+    const shape = `${menus}-${f.dailyButton}-${f.entertainmentButton}-v3`;
     if (menuBarIds.length === want && menuBarShape === shape && (want === 0 || (await ourItemsStillThere()))) return;
     await removeOurs();
     const parentId = await barId();
@@ -90,6 +91,10 @@ const WOLFWEB_MENUBAR = (() => {
     if (f.dailyButton) {
       const d = await chrome.bookmarks.create({ parentId, index: index++, ...DAILY });
       ids.push(d.id);
+    }
+    if (f.entertainmentButton) {
+      const e = await chrome.bookmarks.create({ parentId, index: index++, ...ENTERTAINMENT });
+      ids.push(e.id);
     }
     await chrome.storage.local.set({ menuBarIds: ids, menuBarShape: shape });
   }

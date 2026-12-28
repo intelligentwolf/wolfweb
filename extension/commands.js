@@ -72,6 +72,8 @@ const WOLFWEB_COMMANDS = (() => {
     { id: "passwords", title: "Passwords", run: () => open("chrome://password-manager/passwords") },
     { id: "settings", title: "Settings", run: () => open("chrome://settings") },
     { id: "daily", title: "📰 Your newspaper (The WolfWeb Daily)", run: () => page("daily.html") },
+    { id: "entertainment", title: "📺 Entertainment mode (TV launcher)", run: () => page("entertainment.html") },
+    { id: "entertainment-fullscreen", title: "📺 Entertainment mode (full screen)", run: () => page("entertainment.html#fullscreen") },
     { id: "wolfweb-settings", title: "WolfWeb settings (menu bar, status bar, gestures)", run: () => page("settings.html") },
     { id: "import", title: "Bring your stuff from another browser", run: () => page("import.html") },
     { id: "edit-chains", title: "Edit command chains", run: () => page("chains.html") },

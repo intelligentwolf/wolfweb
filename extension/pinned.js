@@ -9,9 +9,10 @@
 // them Microsoft sign-in pages). Where the tab last was is kept beside it ("pinnedLast", home → last address) only so
 // that a tab the last session reopened at that page is recognised and pinned, not opened a second time.
 //
-// The list only loses a page when the user UNPINS it. Closing a pinned tab, quitting, a start that's slow to bring
-// tabs back, a window that never showed: none of them shortens it — a pinned tab that isn't open is opened again at the
-// next start. Pages on the list that aren't open now are kept, after the pinned tabs that are, in their old order.
+// The list loses a page when the user either UNPINS it or CLOSES that tab (removeInfo.isWindowClosing === false).
+// Closing a whole browser window or quitting WolfWeb (removeInfo.isWindowClosing === true) preserves the open pinned
+// tabs so they come back at the next start. Pages on the list that aren't open now are kept, after the pinned tabs
+// that are, in their old order.
 //
 // - Restoring runs once per browser start (chrome.storage.session is cleared when the browser restarts; the service
 //   worker itself can stop and start again in the middle of a session). Until it has, nothing is saved.
@@ -28,6 +29,8 @@ const WOLFWEB_PINNED = (() => {
   const UNPIN_CHECK_MS = 1000;
   let saveTimer = null;
   let removedSoon = []; // homes the user unpinned since the last save
+  const unpinTimers = new Map(); // tab id → timeout confirming a real unpin
+  const closingHomes = new Map(); // tab id → { home, lastUrl } captured on Chromium's pre-close unpin event
   let queue = Promise.resolve(); // storage updates, one at a time
 
   const serially = (job) => (queue = queue.then(job, job));
@@ -149,14 +152,66 @@ const WOLFWEB_PINNED = (() => {
     }
   }
 
-  /** Put last run's pinned tabs back (once per browser start). */
+  /** Remove one occurrence of `home` immediately from stored pinned state (must run inside serially). */
+  async function dropHomeFromStorage(home, closedUrls = []) {
+    removedSoon = without(removedSoon, [home]);
+    const { pinnedTabs, pinnedLast, recentlyClosedPinned } = await chrome.storage.local.get({
+      pinnedTabs: [],
+      pinnedLast: {},
+      recentlyClosedPinned: [],
+    });
+    const nextList = without(strings(pinnedTabs), [home]);
+    const keepLast = {};
+    for (const h of nextList) {
+      if (pinnedLast && typeof pinnedLast[h] === "string") keepLast[h] = pinnedLast[h];
+    }
+    const nextClosed = [...new Set([...strings(recentlyClosedPinned), ...strings(closedUrls)])];
+    await chrome.storage.local.set({ pinnedTabs: nextList, pinnedLast: keepLast, recentlyClosedPinned: nextClosed });
+  }
+
+  /** Forget URLs from recentlyClosedPinned if the user intentionally revisits or re-pins them (runs inside serially). */
+  async function clearRecentlyClosed(urls) {
+    const targets = new Set(strings(urls));
+    if (!targets.size) return;
+    const { recentlyClosedPinned } = await chrome.storage.local.get({ recentlyClosedPinned: [] });
+    const prev = strings(recentlyClosedPinned);
+    const next = prev.filter((u) => !targets.has(u));
+    if (next.length !== prev.length) {
+      await chrome.storage.local.set({ recentlyClosedPinned: next });
+    }
+  }
+
+  /** Put last run's pinned tabs back (once per browser start), and drop any stale closed-pinned ghost tabs. */
   function restore() {
     return serially(async () => {
       if (await restored()) return;
-      const { pinnedTabs, pinnedLast } = await chrome.storage.local.get({ pinnedTabs: [], pinnedLast: {} });
+      const { pinnedTabs, pinnedLast, recentlyClosedPinned } = await chrome.storage.local.get({
+        pinnedTabs: [],
+        pinnedLast: {},
+        recentlyClosedPinned: [],
+      });
       const saved = strings(pinnedTabs);
+      const closed = strings(recentlyClosedPinned);
+      if (closed.length) await chrome.storage.local.set({ recentlyClosedPinned: [] });
       const known = {};
-      if (saved.length) await pinInto(await firstWindow(), saved, pinnedLast || {}, known, 0);
+      if (saved.length || closed.length) {
+        const w = await firstWindow();
+        if (saved.length) await pinInto(w, saved, pinnedLast || {}, known, 0);
+        if (closed.length) {
+          const refreshed = await chrome.windows.get(w.id, { populate: true });
+          const claimed = new Set(Object.keys(known).map(Number));
+          const closedSet = new Set(closed);
+          const staleIds = refreshed.tabs
+            .filter((t) => !t.pinned && !claimed.has(t.id) && closedSet.has(urlOf(t)))
+            .map((t) => t.id);
+          if (staleIds.length) {
+            if (staleIds.length >= refreshed.tabs.length) {
+              await chrome.tabs.create({ windowId: w.id, url: chrome.runtime.getURL("newtab.html"), active: true });
+            }
+            await chrome.tabs.remove(staleIds).catch(() => {});
+          }
+        }
+      }
       await chrome.storage.session.set({ pinnedKnown: known, pinnedRestored: true });
     }).then(() => saveSoon());
   }
@@ -205,6 +260,8 @@ const WOLFWEB_PINNED = (() => {
 
   /** The user really unpinned tab `id` (it's still open and not pinned): its home comes off the list. */
   function confirmUnpin(id, home) {
+    unpinTimers.delete(id);
+    closingHomes.delete(id);
     chrome.tabs.get(id).then(
       (t) => {
         if (t.pinned) return; // pinned again meanwhile
@@ -212,9 +269,10 @@ const WOLFWEB_PINNED = (() => {
           const known = await getKnown();
           delete known[id];
           await chrome.storage.session.set({ pinnedKnown: known });
-        }).then(() => saveSoon([home]));
+          if (home && (await restored())) await dropHomeFromStorage(home, []);
+        });
       },
-      () => {}, // closed, not unpinned: it stays on the list
+      () => {}, // closed: handled by onRemoved
     );
   }
 
@@ -224,31 +282,62 @@ const WOLFWEB_PINNED = (() => {
       if (change.pinned === false) {
         // Chromium reports a pinned tab that is CLOSING as unpinned first (onUpdated {pinned: false}, then onRemoved —
         // seen 9 Nov 2026, chrome.tabs.remove on a pinned tab), and so for every pinned tab of a window being closed.
-        // Taking that as the user unpinning is what dropped pinned tabs from the list. So an unpin only counts when the
-        // tab is still open, and not pinned, a moment later.
+        // We stash the tab's home here so onRemoved knows it was pinned, and only treat it as an unpin if it's still
+        // open and unpinned a moment later.
         serially(async () => {
           const known = await getKnown();
-          return known[id] || urlOf(tab);
-        }).then((home) => setTimeout(() => confirmUnpin(id, home), UNPIN_CHECK_MS));
+          const lastUrl = urlOf(tab);
+          const home = known[id] || lastUrl;
+          closingHomes.set(id, { home, lastUrl });
+          const existing = unpinTimers.get(id);
+          if (existing) clearTimeout(existing);
+          unpinTimers.set(id, setTimeout(() => confirmUnpin(id, home), UNPIN_CHECK_MS));
+        });
       } else if (change.pinned === true) {
         // Pinned: the page it shows now is its home (a tab WolfWeb pinned itself already has one).
         serially(async () => {
+          const existing = unpinTimers.get(id);
+          if (existing) {
+            clearTimeout(existing);
+            unpinTimers.delete(id);
+          }
+          closingHomes.delete(id);
           const known = await getKnown();
-          if (!known[id]) known[id] = urlOf(tab);
+          const url = urlOf(tab);
+          if (!known[id]) known[id] = url;
           await chrome.storage.session.set({ pinnedKnown: known });
+          await clearRecentlyClosed([known[id], url]);
         }).then(() => saveSoon());
-      } else if (tab.pinned && change.url) {
+      } else if (change.url) {
+        const url = urlOf(tab);
+        if (url) serially(() => clearRecentlyClosed([url]));
         // Moved on to another page: its home stays; where it is now is noted (pinnedLast).
-        saveSoon();
+        if (tab.pinned) saveSoon();
       }
     });
-    // Closed pinned tabs stay on the list (they come back at the next start); their tab ids are forgotten.
-    chrome.tabs.onRemoved.addListener((id) => {
+    // Closing an individual pinned tab removes it from the list (and marks it recently closed in case the browser
+    // quits before the Rust session file debounce finishes). Closing a whole window preserves open pinned tabs.
+    chrome.tabs.onRemoved.addListener((id, removeInfo) => {
       serially(async () => {
+        const timer = unpinTimers.get(id);
+        if (timer) {
+          clearTimeout(timer);
+          unpinTimers.delete(id);
+        }
+        const candidate = closingHomes.get(id);
+        closingHomes.delete(id);
         const known = await getKnown();
-        if (!(id in known)) return;
-        delete known[id];
-        await chrome.storage.session.set({ pinnedKnown: known });
+        const { pinnedLast } = await chrome.storage.local.get({ pinnedLast: {} });
+        const home = known[id] || (candidate && candidate.home) || "";
+        const lastUrl = (candidate && candidate.lastUrl) || (home && pinnedLast && pinnedLast[home]) || "";
+        if (id in known) {
+          delete known[id];
+          await chrome.storage.session.set({ pinnedKnown: known });
+        }
+        const isWindowClosing = !!(removeInfo && removeInfo.isWindowClosing);
+        if (!isWindowClosing && home && (await restored())) {
+          await dropHomeFromStorage(home, [home, lastUrl].filter(Boolean));
+        }
       });
     });
     chrome.tabs.onMoved.addListener(() => saveSoon());
