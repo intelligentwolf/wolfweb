@@ -63,8 +63,8 @@
     })
     .catch(() => (document.getElementById("dial-empty").hidden = false));
 
-  // Check whether the engine has the built-in menu bar (and match it to the setting), then keep the bookmarks-bar
-  // menus and 📰 Daily button right — both cheap when nothing has changed. Not something the user did, so failures
+  // Check whether the engine has the built-in menu bar and toolbar buttons (and match them to the settings), then
+  // keep the bookmarks-bar menus right — both cheap when nothing has changed. Not something the user did, so failures
   // only go to the console; the menus stay as they were.
   /* global WOLFWEB_MENUBAR, WOLFWEB_ENGINE */
   WOLFWEB_ENGINE.check()
