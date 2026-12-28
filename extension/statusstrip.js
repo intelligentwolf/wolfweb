@@ -71,12 +71,18 @@
     const at = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null;
     chrome.tabs.create({ windowId, url: chrome.runtime.getURL("settings.html"), ...(at ? { index: at.index + 1 } : {}) });
   });
-  async function openModePage(path) {
+  async function openModePage(path, event) {
+    const url = chrome.runtime.getURL(path);
     const at = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null;
-    chrome.tabs.create({ windowId, url: chrome.runtime.getURL(path), ...(at ? { index: at.index + 1 } : {}) });
+    const newTab = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+    if (at && !at.pinned && !newTab) {
+      await chrome.tabs.update(at.id, { url });
+      return;
+    }
+    await chrome.tabs.create({ windowId, url, ...(at ? { index: at.index + 1 } : {}) });
   }
-  $("open-wolfnews").addEventListener("click", () => openModePage("daily.html").catch(() => {}));
-  $("open-wolfweb-tv").addEventListener("click", () => openModePage("entertainment.html").catch(() => {}));
+  $("open-wolfnews").addEventListener("click", (e) => openModePage("daily.html", e).catch(() => {}));
+  $("open-wolfweb-tv").addEventListener("click", (e) => openModePage("entertainment.html", e).catch(() => {}));
 
   async function syncModeButtons() {
     const { engine, features } = await chrome.storage.local.get({ engine: {}, features: {} });

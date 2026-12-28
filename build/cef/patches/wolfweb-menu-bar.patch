@@ -191,7 +191,7 @@ diff -ruN a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl
 diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc
 --- a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc	1970-01-01 01:00:00.000000000 +0100
 +++ b/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc	2026-11-03 17:32:05.760160086 +0000
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,305 @@
 +// Copyright 2026 IntelligentWolf Ltd. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -206,6 +206,8 @@ diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/u
 +#include "chrome/browser/ui/browser_commands.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 +#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 +#include "chrome/browser/ui/singleton_tabs.h"
 +#include "chrome/browser/ui/views/frame/browser_view.h"
 +#include "chrome/grit/theme_resources.h"
@@ -213,8 +215,10 @@ diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/u
 +#include "ui/base/accelerators/accelerator.h"
 +#include "ui/base/metadata/metadata_impl_macros.h"
 +#include "ui/base/models/image_model.h"
++#include "ui/base/page_transition_types.h"
 +#include "ui/base/resource/resource_bundle.h"
 +#include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/base/window_open_disposition_utils.h"
 +#include "ui/gfx/geometry/insets.h"
 +#include "ui/gfx/geometry/size.h"
 +#include "ui/menus/simple_menu_model.h"
@@ -470,14 +474,24 @@ diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/u
 +  if (command_id >= kFirstUrlCommand) {
 +    const size_t index = static_cast<size_t>(command_id - kFirstUrlCommand);
 +    if (index < urls_.size()) {
-+      OpenUrl(GURL(urls_[index]));
++      OpenUrl(GURL(urls_[index]), event_flags);
 +    }
 +    return;
 +  }
 +  chrome::ExecuteCommand(browser_view_->browser(), command_id);
 +}
 +
-+void WolfWebMenuBar::OpenUrl(const GURL& url) {
++void WolfWebMenuBar::OpenUrl(const GURL& url, int event_flags) {
++  // Mode pages (WolfWeb TV / WolfNews) stay in the same unpinned tab rather
++  // than opening a duplicate tab when returning from a channel or article.
++  if (url.spec().ends_with("/entertainment.html") ||
++      url.spec().ends_with("/daily.html")) {
++    NavigateParams params(browser_view_->browser(), url,
++                          ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++    params.disposition = ui::DispositionFromEventFlags(event_flags);
++    Navigate(&params);
++    return;
++  }
 +  ShowSingletonTabOverwritingNTP(browser_view_->browser(), url);
 +}
 +
@@ -556,7 +570,7 @@ diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.h b/chrome/browser/ui
 +  void ShowMenu(size_t index);
 +  void OnPrefChanged();
 +  bool IsWanted() const;
-+  void OpenUrl(const GURL& url);
++  void OpenUrl(const GURL& url, int event_flags);
 +
 +  raw_ptr<BrowserView> browser_view_;
 +  raw_ptr<views::ImageView> logo_ = nullptr;

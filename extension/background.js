@@ -60,10 +60,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
   } else if (msg.statusBar === "settings") {
     chrome.tabs.create({ url: chrome.runtime.getURL("settings.html"), index: sender.tab.index + 1 });
-  } else if (msg.statusBar === "wolfnews") {
-    chrome.tabs.create({ url: chrome.runtime.getURL("daily.html"), index: sender.tab.index + 1 });
-  } else if (msg.statusBar === "wolfweb-tv") {
-    chrome.tabs.create({ url: chrome.runtime.getURL("entertainment.html"), index: sender.tab.index + 1 });
+  } else if (msg.statusBar === "wolfnews" || msg.statusBar === "wolfweb-tv") {
+    const url = chrome.runtime.getURL(msg.statusBar === "wolfnews" ? "daily.html" : "entertainment.html");
+    if (sender.tab.pinned) {
+      chrome.tabs.create({ url, index: sender.tab.index + 1 });
+    } else {
+      chrome.tabs.update(tabId, { url });
+    }
   }
 });
 

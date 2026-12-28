@@ -26,10 +26,22 @@
 
   // Extension pages may open chrome:// pages and other extension pages.
   document.querySelectorAll("[data-open]").forEach((el) =>
-    el.addEventListener("click", () => {
+    el.addEventListener("click", async (e) => {
       const target = el.dataset.open;
       const url = /^[a-z-]+:/.test(target) ? target : chrome.runtime.getURL(target);
-      chrome.tabs.create({ url }).catch((err) => (errorEl.textContent = `Couldn't open that page: ${err.message}`));
+      const newTab = !!(e.ctrlKey || e.metaKey || e.shiftKey);
+      try {
+        if (!newTab) {
+          const cur = await chrome.tabs.getCurrent().catch(() => null);
+          if (!(cur && cur.pinned)) {
+            await chrome.tabs.update(cur ? cur.id : undefined, { url });
+            return;
+          }
+        }
+        await chrome.tabs.create({ url });
+      } catch (err) {
+        errorEl.textContent = `Couldn't open that page: ${err.message}`;
+      }
     }),
   );
 

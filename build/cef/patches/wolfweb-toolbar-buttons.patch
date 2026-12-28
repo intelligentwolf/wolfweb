@@ -14,16 +14,15 @@
    registry->RegisterDictionaryPref(prefs::kHttpsUpgradeNavigations);
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc	2026-11-03 12:59:00.000000000 +0000
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc	2026-12-28 09:00:00.000000000 +0000
-@@ -60,6 +60,8 @@
+@@ -60,6 +60,7 @@
  #include "chrome/browser/ui/intent_picker_tab_helper.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/omnibox/omnibox_view.h"
 +#include "chrome/browser/ui/navigator/browser_navigator.h"
-+#include "chrome/browser/ui/singleton_tabs.h"
  #include "chrome/browser/ui/page_action/page_action_properties_provider.h"
  #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
  #include "chrome/browser/ui/tabs/public/tab_features.h"
-@@ -148,6 +150,7 @@
+@@ -148,6 +149,7 @@
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/base/theme_provider.h"
@@ -31,7 +30,7 @@
  #include "ui/base/ui_base_features.h"
  #include "ui/base/window_open_disposition.h"
  #include "ui/base/window_open_disposition_utils.h"
-@@ -176,6 +179,7 @@
+@@ -176,6 +178,7 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/tooltip_manager.h"
  #include "ui/views/widget/widget.h"
@@ -39,7 +38,7 @@
  
  #if defined(USE_AURA)
  #include <array>
-@@ -265,6 +269,163 @@
+@@ -265,6 +268,157 @@
                              LayoutConstant::kToolbarButtonRefreshExpandedMargin)
                        : kBrowserAppMenuRefreshCollapsedMargin));
  }
@@ -174,14 +173,8 @@
 +
 + private:
 +  void OnPressed(const ui::Event& event) {
-+    const WindowOpenDisposition disposition =
-+        ui::DispositionFromEventFlags(event.flags());
-+    if (disposition == WindowOpenDisposition::CURRENT_TAB) {
-+      ShowSingletonTabOverwritingNTP(browser_, url_);
-+      return;
-+    }
 +    NavigateParams params(browser_, url_, ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-+    params.disposition = disposition;
++    params.disposition = ui::DispositionFromEventFlags(event.flags());
 +    Navigate(&params);
 +  }
 +
@@ -203,7 +196,7 @@
  
  }  // namespace
  
-@@ -639,6 +800,17 @@
+@@ -639,6 +793,17 @@
      avatar_->SetVisible(show_avatar_toolbar_button && BUTTON_VISIBLE(kAvatar));
    }
  
