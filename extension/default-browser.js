@@ -3,6 +3,7 @@
 // default (src/default_browser.rs).
 /* global WOLFWEB_FEATURES */
 (() => {
+  if (window.__WOLFWEB_ROUTED__) return;
   const WEEK = 7 * 24 * 60 * 60 * 1000;
   const box = document.getElementById("default-ask");
   if (!box) return;

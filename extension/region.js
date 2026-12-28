@@ -5,6 +5,7 @@
 // languages in Chrome's settings afterwards keeps their own order. Runs on WolfWeb's pages (the new tab, the Daily):
 // WolfWeb's API answers its pages, not its background worker.
 (() => {
+  if (window.__WOLFWEB_ROUTED__) return;
   const isCountry = (c) => typeof c === "string" && /^[A-Z]{2}$/.test(c);
 
   async function apply() {

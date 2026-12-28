@@ -1,0 +1,16 @@
+--- a/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc	2026-12-28 08:42:54.168685418 +0000
++++ b/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc	2026-12-28 08:42:54.168742806 +0000
+@@ -128,6 +128,13 @@
+   };
+ 
+   GURL url = entry->GetURL();
++  // WolfWeb: hide chrome-extension://<WolfWeb>/… and the plugin chip on
++  // WolfWeb's own built-in pages (src/extension.rs ID).
++  if (url.SchemeIs(extensions::kExtensionScheme) &&
++      url.GetHost() == "fhmfanjkjkjnbognbfdiegdineklmkjm") {
++    return false;
++  }
++
+   if (is_ntp(entry->GetVirtualURL()) || is_ntp(url)) {
+     return false;
+   }

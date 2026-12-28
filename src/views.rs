@@ -42,12 +42,31 @@ wrap_request_handler! {
                 return 0;
             }
             let url = CefString::from(&request.url()).to_string();
-            match crate::menu::parse(&url) {
-                Some(action) => {
-                    crate::menu::run(browser, action);
-                    1
-                }
-                None => 0,
+            if let Some(action) = crate::menu::parse(&url) {
+                crate::menu::run(browser, action);
+                return 1;
+            }
+            // Hide chrome-extension://<WolfWeb>/… from the URL bar by loading through chrome://newtab/?wolfweb=….
+            if let Some(ntp_url) = crate::extension::builtin_page_target(&url) {
+                let mut task = RedirectTask::new(browser.identifier(), ntp_url);
+                post_task(ThreadId::UI, Some(&mut task));
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+wrap_task! {
+    struct RedirectTask {
+        browser_id: i32,
+        url: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Some(frame) = crate::tabs::browser_by_id(self.browser_id).and_then(|b| b.main_frame()) {
+                frame.load_url(Some(&CefString::from(self.url.as_str())));
             }
         }
     }

@@ -69,17 +69,41 @@ chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
 });
 
 // ── Entertainment Mode (Firestick-style launcher & in-channel TV bar) ─────────────────────────────────────────────
-const TV_HUB_URL = chrome.runtime.getURL("entertainment.html");
+const TV_HUB_URL = "chrome://newtab/?wolfweb=entertainment.html";
+const TV_HUB_EXT_URL = chrome.runtime.getURL("entertainment.html");
 const NEWTAB_URL = chrome.runtime.getURL("newtab.html");
 let tvQueue = Promise.resolve();
 const tvSerial = (job) => (tvQueue = tvQueue.then(job, job));
 
 async function getTvState() {
-  const { tvTabs, tvPrevWindowState } = await chrome.storage.session.get({
-    tvTabs: {},
-    tvPrevWindowState: {},
-  });
-  return { tvTabs: tvTabs || {}, tvPrevWindowState: tvPrevWindowState || {} };
+  const [{ tvTabs, tvPrevWindowState }, local] = await Promise.all([
+    chrome.storage.session.get({ tvTabs: {}, tvPrevWindowState: {} }),
+    chrome.storage.local.get({ tvActiveTabs: {}, tvPrevWindowState: {} }),
+  ]);
+  return {
+    tvTabs: { ...(local.tvActiveTabs || {}), ...(tvTabs || {}) },
+    tvPrevWindowState: { ...(local.tvPrevWindowState || {}), ...(tvPrevWindowState || {}) },
+  };
+}
+
+async function setTvTab(tabId, active) {
+  const [sess, local] = await Promise.all([
+    chrome.storage.session.get({ tvTabs: {} }),
+    chrome.storage.local.get({ tvActiveTabs: {} }),
+  ]);
+  const sTabs = sess.tvTabs || {};
+  const lTabs = local.tvActiveTabs || {};
+  if (active) {
+    sTabs[tabId] = true;
+    lTabs[tabId] = Date.now();
+  } else {
+    delete sTabs[tabId];
+    delete lTabs[tabId];
+  }
+  await Promise.all([
+    chrome.storage.session.set({ tvTabs: sTabs }),
+    chrome.storage.local.set({ tvActiveTabs: lTabs }),
+  ]);
 }
 
 async function notifyTvFullscreen(windowId, fullscreen) {
@@ -101,14 +125,20 @@ async function setWindowFullscreen(windowId, wantFullscreen) {
   if (wantFullscreen) {
     if (win.state !== "fullscreen") {
       state.tvPrevWindowState[windowId] = win.state === "maximized" ? "maximized" : "normal";
-      await chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState });
+      await Promise.all([
+        chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState }),
+        chrome.storage.local.set({ tvPrevWindowState: state.tvPrevWindowState }),
+      ]);
       updated = await chrome.windows.update(windowId, { state: "fullscreen" });
     }
   } else {
     const restore = state.tvPrevWindowState[windowId] || "normal";
     if (windowId in state.tvPrevWindowState) {
       delete state.tvPrevWindowState[windowId];
-      await chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState });
+      await Promise.all([
+        chrome.storage.session.set({ tvPrevWindowState: state.tvPrevWindowState }),
+        chrome.storage.local.set({ tvPrevWindowState: state.tvPrevWindowState }),
+      ]);
     }
     if (win.state === "fullscreen") {
       updated = await chrome.windows.update(windowId, { state: restore });
@@ -130,7 +160,10 @@ function validHttpUrl(raw) {
 
 async function handleTvMode(msg, sender) {
   if (sender.id !== chrome.runtime.id || !sender.tab) return { ok: false, error: "Forbidden." };
-  if (!(sender.url || "").startsWith(TV_HUB_URL)) return { ok: false, error: "Forbidden." };
+  const sUrl = sender.url || "";
+  if (!sUrl.startsWith(TV_HUB_EXT_URL) && !sUrl.startsWith(NEWTAB_URL)) {
+    return { ok: false, error: "Forbidden." };
+  }
   const tab = sender.tab;
   const cmd = msg.tvMode;
 
@@ -156,9 +189,7 @@ async function handleTvMode(msg, sender) {
     } else {
       await chrome.tabs.update(tab.id, { url });
     }
-    const { tvTabs } = await getTvState();
-    tvTabs[targetId] = true;
-    await chrome.storage.session.set({ tvTabs });
+    await setTvTab(targetId, true);
     return { ok: true, tabId: targetId, fullscreen: win.state === "fullscreen" };
   }
   if (cmd === "exit") {
@@ -168,15 +199,14 @@ async function handleTvMode(msg, sender) {
 }
 
 async function exitTvTab(tab) {
+  await setTvTab(tab.id, false);
   const { tvTabs } = await getTvState();
-  delete tvTabs[tab.id];
-  await chrome.storage.session.set({ tvTabs });
   const winTabs = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
   const anyOtherTv = winTabs.some((t) => t.id !== tab.id && tvTabs[t.id]);
   if (!anyOtherTv) {
     await setWindowFullscreen(tab.windowId, false).catch(() => {});
   }
-  await chrome.tabs.update(tab.id, { url: NEWTAB_URL });
+  await chrome.tabs.update(tab.id, { url: "chrome://newtab/" });
   return { ok: true };
 }
 
@@ -221,23 +251,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tvSerial(async () => {
-    const { tvTabs } = await getTvState();
-    if (tabId in tvTabs) {
-      delete tvTabs[tabId];
-      await chrome.storage.session.set({ tvTabs });
-    }
+    await setTvTab(tabId, false);
   });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (!change.url) return;
-  if (change.url.startsWith(NEWTAB_URL) || change.url.startsWith("chrome://newtab")) {
+  const isCleanNewtab = change.url.startsWith("chrome://newtab") && !change.url.includes("wolfweb=entertainment.html");
+  if (change.url.startsWith(NEWTAB_URL) && !change.url.includes("wolfweb=entertainment.html") || isCleanNewtab) {
     tvSerial(async () => {
-      const { tvTabs } = await getTvState();
-      if (tabId in tvTabs) {
-        delete tvTabs[tabId];
-        await chrome.storage.session.set({ tvTabs });
-      }
+      await setTvTab(tabId, false);
     });
   }
 });
@@ -247,7 +270,10 @@ chrome.windows.onRemoved.addListener((windowId) => {
     const { tvPrevWindowState } = await getTvState();
     if (windowId in tvPrevWindowState) {
       delete tvPrevWindowState[windowId];
-      await chrome.storage.session.set({ tvPrevWindowState });
+      await Promise.all([
+        chrome.storage.session.set({ tvPrevWindowState }),
+        chrome.storage.local.set({ tvPrevWindowState }),
+      ]);
     }
   });
 });

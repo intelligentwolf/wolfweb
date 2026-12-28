@@ -5,6 +5,7 @@
 // While the page is showing it checks again every couple of seconds, so a picture chosen in the panel appears
 // straight away; nothing changes on the page unless the choice did.
 (() => {
+  if (window.__WOLFWEB_ROUTED__) return;
   const $ = (id) => document.getElementById(id);
   const body = document.body;
   const credit = $("credit");

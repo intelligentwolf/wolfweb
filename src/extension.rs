@@ -12,6 +12,53 @@ pub fn origin() -> String {
     format!("chrome-extension://{ID}")
 }
 
+/// Built-in WolfWeb pages that should render via `chrome://newtab/?wolfweb=<page>` so the omnibox hides both
+/// `chrome-extension://<ID>/...` and the plugin chip while keeping WolfWeb's page content and footer behaviour.
+const CLEAN_URL_PAGES: &[&str] = &[
+    "entertainment.html",
+    "daily.html",
+    "settings.html",
+    "import.html",
+    "chains.html",
+];
+
+/// If `url` is a direct navigation to one of WolfWeb's built-in UI pages, return its clean `chrome://newtab/?wolfweb=…`
+/// address (preserving any query string or fragment). Returns `None` for `newtab.html`, `do.html`, popups, side panels,
+/// external sites, and other extensions.
+pub fn builtin_page_target(url: &str) -> Option<String> {
+    let prefix = format!("{}/", origin());
+    let rest = url.strip_prefix(&prefix)?;
+    let (before_hash, hash) = match rest.split_once('#') {
+        Some((b, h)) => (b, Some(h)),
+        None => (rest, None),
+    };
+    let (file, query) = match before_hash.split_once('?') {
+        Some((f, q)) => (f, Some(q)),
+        None => (before_hash, None),
+    };
+    if !CLEAN_URL_PAGES.contains(&file) {
+        return None;
+    }
+    let mut target = file.to_string();
+    if let Some(q) = query {
+        target.push('?');
+        target.push_str(q);
+    }
+    if let Some(h) = hash {
+        target.push('#');
+        target.push_str(h);
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    Some(format!("chrome://newtab/?wolfweb={encoded}"))
+}
+
+/// Read the bundled extension's `"version"` string from `extension/manifest.json`.
+fn bundled_version() -> Option<String> {
+    let text = std::fs::read_to_string(dir()?.join("manifest.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.get("version")?.as_str().map(ToOwned::to_owned)
+}
+
 /// Where the extension's files are: `extension/` beside the executable (Linux, Windows bundles), in the app's
 /// Contents/Resources (macOS bundle — xtask puts it there), else the source tree (`cargo run`).
 pub fn dir() -> Option<PathBuf> {
@@ -71,7 +118,8 @@ pub fn repair_profile(root: &std::path::Path) {
         return;
     }
     let Ok(text) = std::fs::read_to_string(&prefs) else { return };
-    if let Some(fixed) = repaired_prefs(&text) {
+    let version = bundled_version();
+    if let Some(fixed) = repaired_prefs_with_version(&text, version.as_deref()) {
         let tmp = prefs.with_extension("wolfweb-tmp");
         if std::fs::write(&tmp, fixed).is_ok() {
             let _ = std::fs::rename(&tmp, &prefs);
@@ -85,7 +133,15 @@ fn fresh_prefs() -> String {
 }
 
 /// The repaired Preferences JSON, or None when nothing needs changing.
+#[cfg(test)]
 fn repaired_prefs(text: &str) -> Option<String> {
+    repaired_prefs_with_version(text, None)
+}
+
+/// Same as `repaired_prefs`, and also clears Chromium's cached `service_worker_registration_info` when its recorded
+/// version differs from the bundled `extension/manifest.json` version so an updated WolfWeb always boots its new
+/// background service worker (observed 2026-12-28: Preferences stayed on 0.1.307.497 while 0.1.361.504 was deployed).
+fn repaired_prefs_with_version(text: &str, current_version: Option<&str>) -> Option<String> {
     let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
     let settings = v.pointer_mut("/extensions/settings")?.as_object_mut()?;
     let entry = settings.get_mut(ID)?.as_object_mut()?;
@@ -97,11 +153,26 @@ fn repaired_prefs(text: &str) -> Option<String> {
     }
     let disabled = entry.get("disable_reasons").and_then(|d| d.as_array()).is_some_and(|d| !d.is_empty());
     let acked = entry.get(ACK_NTP).and_then(|a| a.as_bool()) == Some(true);
-    if !disabled && acked {
+    let sw_stale = current_version.is_some_and(|cur| {
+        entry
+            .get("service_worker_registration_info")
+            .and_then(|info| info.get("version"))
+            .and_then(|ver| ver.as_str())
+            .is_some_and(|reg_ver| reg_ver != cur)
+    });
+    if !disabled && acked && !sw_stale {
         return None;
     }
-    entry.remove("disable_reasons");
-    entry.insert(ACK_NTP.to_string(), serde_json::Value::Bool(true));
+    if disabled {
+        entry.remove("disable_reasons");
+    }
+    if !acked {
+        entry.insert(ACK_NTP.to_string(), serde_json::Value::Bool(true));
+    }
+    if sw_stale {
+        entry.remove("service_worker_registration_info");
+        entry.remove("has_started_service_worker");
+    }
     serde_json::to_string(&v).ok()
 }
 
@@ -136,6 +207,41 @@ mod tests {
         assert!(fixed["extensions"]["settings"].get("other").is_some());
         assert!(repaired_prefs(r#"{"extensions":{"settings":{}}}"#).is_none());
         assert!(repaired_prefs("not json").is_none());
+    }
+
+    #[test]
+    fn builtin_page_target_routes_only_allowed_pages() {
+        let o = origin();
+        assert_eq!(builtin_page_target(&format!("{o}/entertainment.html")).as_deref(), Some("chrome://newtab/?wolfweb=entertainment.html"));
+        assert_eq!(
+            builtin_page_target(&format!("{o}/entertainment.html#fullscreen")).as_deref(),
+            Some("chrome://newtab/?wolfweb=entertainment.html%23fullscreen")
+        );
+        assert_eq!(builtin_page_target(&format!("{o}/daily.html")).as_deref(), Some("chrome://newtab/?wolfweb=daily.html"));
+        assert_eq!(builtin_page_target(&format!("{o}/settings.html")).as_deref(), Some("chrome://newtab/?wolfweb=settings.html"));
+        assert_eq!(builtin_page_target(&format!("{o}/import.html#welcome")).as_deref(), Some("chrome://newtab/?wolfweb=import.html%23welcome"));
+        assert_eq!(builtin_page_target(&format!("{o}/chains.html")).as_deref(), Some("chrome://newtab/?wolfweb=chains.html"));
+        // Excluded WolfWeb pages and external URLs stay untouched.
+        assert_eq!(builtin_page_target(&format!("{o}/newtab.html")), None);
+        assert_eq!(builtin_page_target(&format!("{o}/do.html#cmd=new-tab")), None);
+        assert_eq!(builtin_page_target(&format!("{o}/palette.html")), None);
+        assert_eq!(builtin_page_target(&format!("{o}/panel.html")), None);
+        assert_eq!(builtin_page_target(&format!("{o}/statusstrip.html?window=1")), None);
+        assert_eq!(builtin_page_target("https://example.com/entertainment.html"), None);
+        assert_eq!(builtin_page_target("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/entertainment.html"), None);
+    }
+
+    #[test]
+    fn stale_service_worker_registration_is_cleared() {
+        let stale = format!(
+            r#"{{"extensions":{{"settings":{{"{ID}":{{"location":8,"ack_ntp_bubble":true,"has_started_service_worker":true,"service_worker_registration_info":{{"version":"0.1.307.497"}}}}}}}}}}"#
+        );
+        assert!(repaired_prefs_with_version(&stale, Some("0.1.307.497")).is_none());
+        let fixed: serde_json::Value = serde_json::from_str(&repaired_prefs_with_version(&stale, Some("0.1.361.504")).unwrap()).unwrap();
+        let entry = &fixed["extensions"]["settings"][ID];
+        assert!(entry.get("service_worker_registration_info").is_none());
+        assert!(entry.get("has_started_service_worker").is_none());
+        assert_eq!(entry["ack_ntp_bubble"], true);
     }
 
     /// The id must match the manifest key (Chromium: crx_file::id_util::GenerateId — SHA-256 of the key, first 16

@@ -1,5 +1,6 @@
 // WolfWeb's new-tab page: Google search (or a typed address), most-visited sites, shortcuts.
 (() => {
+  if (window.__WOLFWEB_ROUTED__) return;
   const form = document.querySelector(".search");
   const input = document.getElementById("q");
   const errorEl = document.getElementById("error");

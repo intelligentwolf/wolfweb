@@ -35,6 +35,8 @@
     // Popular Streaming
     {
       id: "prime-video",
+      logo: "icons/channels/prime-video.svg",
+      plate: true,
       name: "Prime Video",
       mark: "prime video",
       url: "https://www.primevideo.com",
@@ -46,6 +48,8 @@
     },
     {
       id: "netflix",
+      logo: "icons/channels/netflix.svg",
+      plate: true,
       name: "Netflix",
       mark: "NETFLIX",
       url: "https://www.netflix.com",
@@ -57,6 +61,8 @@
     },
     {
       id: "disney-plus",
+      logo: "icons/channels/disney-plus.svg",
+      plate: true,
       name: "Disney+",
       mark: "Disney+",
       url: "https://www.disneyplus.com",
@@ -68,6 +74,8 @@
     },
     {
       id: "apple-tv",
+      logo: "icons/channels/apple-tv.svg",
+      plate: false,
       name: "Apple TV+",
       mark: "tv+",
       url: "https://tv.apple.com",
@@ -79,6 +87,8 @@
     },
     {
       id: "paramount-plus",
+      logo: "icons/channels/paramount-plus.svg",
+      plate: true,
       name: "Paramount+",
       mark: "Paramount+",
       url: "https://www.paramountplus.com",
@@ -90,6 +100,8 @@
     },
     {
       id: "now-tv",
+      logo: "icons/channels/now-tv.svg",
+      plate: true,
       name: "NOW",
       mark: "NOW",
       url: "https://www.nowtv.com",
@@ -101,6 +113,8 @@
     },
     {
       id: "crunchyroll",
+      logo: "icons/channels/crunchyroll.svg",
+      plate: true,
       name: "Crunchyroll",
       mark: "crunchyroll",
       url: "https://www.crunchyroll.com",
@@ -112,6 +126,8 @@
     },
     {
       id: "discovery-plus",
+      logo: "icons/channels/discovery-plus.png",
+      plate: true,
       name: "discovery+",
       mark: "discovery+",
       url: "https://www.discoveryplus.com",
@@ -123,6 +139,8 @@
     },
     {
       id: "mubi",
+      logo: "icons/channels/mubi.svg",
+      plate: false,
       name: "MUBI",
       mark: "MUBI",
       url: "https://mubi.com",
@@ -136,6 +154,8 @@
     // Free Movies & Live TV — No Signup Required
     {
       id: "pluto-tv",
+      logo: "icons/channels/pluto-tv.svg",
+      plate: false,
       name: "Pluto TV",
       mark: "pluto tv",
       url: "https://pluto.tv",
@@ -147,6 +167,8 @@
     },
     {
       id: "plex-free",
+      logo: "icons/channels/plex-free.svg",
+      plate: false,
       name: "Plex Free TV",
       mark: "plex",
       url: "https://watch.plex.tv",
@@ -158,6 +180,8 @@
     },
     {
       id: "tubi",
+      logo: "icons/channels/tubi.svg",
+      plate: false,
       name: "Tubi",
       mark: "tubi",
       url: "https://tubitv.com",
@@ -169,6 +193,8 @@
     },
     {
       id: "rakuten-free",
+      logo: "icons/channels/rakuten-free.svg",
+      plate: true,
       name: "Rakuten TV Free",
       mark: "Rakuten TV",
       url: "https://www.rakuten.tv",
@@ -180,6 +206,8 @@
     },
     {
       id: "arte-tv",
+      logo: "icons/channels/arte-tv.svg",
+      plate: true,
       name: "ARTE.tv",
       mark: "arte",
       url: "https://www.arte.tv/en/",
@@ -191,6 +219,8 @@
     },
     {
       id: "youtube-free-movies",
+      logo: "icons/channels/youtube-free-movies.svg",
+      plate: true,
       name: "YouTube Free Movies",
       mark: "YT Movies",
       url: "https://www.youtube.com/feed/storefront",
@@ -202,6 +232,8 @@
     },
     {
       id: "nasa-plus",
+      logo: "icons/channels/nasa-plus.svg",
+      plate: false,
       name: "NASA+",
       mark: "NASA+",
       url: "https://plus.nasa.gov",
@@ -213,6 +245,8 @@
     },
     {
       id: "internet-archive",
+      logo: "icons/channels/internet-archive.svg",
+      plate: false,
       name: "Internet Archive Films",
       mark: "ARCHIVE",
       url: "https://archive.org/details/feature_films",
@@ -226,6 +260,8 @@
     // Free Catch-Up & Broadcast TV
     {
       id: "bbc-iplayer",
+      logo: "icons/channels/bbc-iplayer.svg",
+      plate: false,
       name: "BBC iPlayer",
       mark: "iPLAYER",
       url: "https://www.bbc.co.uk/iplayer",
@@ -237,6 +273,8 @@
     },
     {
       id: "itvx",
+      logo: "icons/channels/itvx.svg",
+      plate: false,
       name: "ITVX",
       mark: "ITVX",
       url: "https://www.itv.com",
@@ -248,6 +286,8 @@
     },
     {
       id: "channel-4",
+      logo: "icons/channels/channel-4.svg",
+      plate: true,
       name: "Channel 4",
       mark: "4",
       url: "https://www.channel4.com",
@@ -259,6 +299,8 @@
     },
     {
       id: "channel-5",
+      logo: "icons/channels/channel-5.svg",
+      plate: false,
       name: "5 (My5)",
       mark: "5",
       url: "https://www.channel5.com",
@@ -270,6 +312,8 @@
     },
     {
       id: "u-uktv",
+      logo: "icons/channels/u-uktv.svg",
+      plate: false,
       name: "U (UKTV)",
       mark: "U",
       url: "https://u.co.uk",
@@ -281,6 +325,8 @@
     },
     {
       id: "roku-channel",
+      logo: "icons/channels/roku-channel.svg",
+      plate: false,
       name: "The Roku Channel",
       mark: "Roku",
       url: "https://therokuchannel.roku.com",
@@ -292,6 +338,8 @@
     },
     {
       id: "stv-player",
+      logo: "icons/channels/stv-player.svg",
+      plate: true,
       name: "STV Player",
       mark: "STV",
       url: "https://player.stv.tv",
@@ -303,6 +351,8 @@
     },
     {
       id: "kanopy",
+      logo: "icons/channels/kanopy.png",
+      plate: true,
       name: "Kanopy",
       mark: "kanopy",
       url: "https://www.kanopy.com",
@@ -316,6 +366,8 @@
     // Free Live News & Sport
     {
       id: "sky-news-live",
+      logo: "icons/channels/sky-news-live.svg",
+      plate: true,
       name: "Sky News Live",
       mark: "sky news",
       url: "https://news.sky.com/watch-live",
@@ -327,6 +379,8 @@
     },
     {
       id: "france-24",
+      logo: "icons/channels/france-24.svg",
+      plate: false,
       name: "France 24 Live",
       mark: "FRANCE 24",
       url: "https://www.france24.com/en/live",
@@ -338,6 +392,8 @@
     },
     {
       id: "dw-live",
+      logo: "icons/channels/dw-live.svg",
+      plate: true,
       name: "DW News Live",
       mark: "DW",
       url: "https://www.dw.com/en/live-tv/channel-english",
@@ -349,6 +405,8 @@
     },
     {
       id: "euronews-live",
+      logo: "icons/channels/euronews-live.svg",
+      plate: true,
       name: "Euronews Live",
       mark: "euronews.",
       url: "https://www.euronews.com/live",
@@ -360,6 +418,8 @@
     },
     {
       id: "red-bull-tv",
+      logo: "icons/channels/red-bull-tv.svg",
+      plate: false,
       name: "Red Bull TV",
       mark: "Red Bull TV",
       url: "https://www.redbull.com/int-en/discover",
@@ -371,6 +431,8 @@
     },
     {
       id: "fifa-plus",
+      logo: "icons/channels/fifa-plus.svg",
+      plate: false,
       name: "FIFA+",
       mark: "FIFA+",
       url: "https://www.plus.fifa.com",
@@ -384,6 +446,8 @@
     // Music & Gaming
     {
       id: "youtube",
+      logo: "icons/channels/youtube.svg",
+      plate: true,
       name: "YouTube",
       mark: "YouTube",
       url: "https://www.youtube.com",
@@ -395,6 +459,8 @@
     },
     {
       id: "twitch",
+      logo: "icons/channels/twitch.svg",
+      plate: false,
       name: "Twitch",
       mark: "twitch",
       url: "https://www.twitch.tv",
@@ -406,6 +472,8 @@
     },
     {
       id: "spotify",
+      logo: "icons/channels/spotify.svg",
+      plate: true,
       name: "Spotify",
       mark: "Spotify",
       url: "https://open.spotify.com",
@@ -417,6 +485,8 @@
     },
     {
       id: "youtube-music",
+      logo: "icons/channels/youtube-music.svg",
+      plate: true,
       name: "YouTube Music",
       mark: "YT Music",
       url: "https://music.youtube.com",
@@ -428,6 +498,8 @@
     },
     {
       id: "bbc-sounds",
+      logo: "icons/channels/bbc-sounds.svg",
+      plate: true,
       name: "BBC Sounds",
       mark: "SOUNDS",
       url: "https://www.bbc.co.uk/sounds",
@@ -439,6 +511,8 @@
     },
     {
       id: "soundcloud",
+      logo: "icons/channels/soundcloud.svg",
+      plate: false,
       name: "SoundCloud",
       mark: "SoundCloud",
       url: "https://soundcloud.com",
@@ -533,16 +607,30 @@
     $("tv-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  // ── Messaging with Background Worker ─────────────────────────────────────────────────────────────────────────────
-  async function sendTvMode(payload) {
+  // ── Direct Chrome Extension Controls (never blocked by service-worker state) ─────────────────────────────────────
+  const withTimeout = (promise, ms = 120) =>
+    Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
+  async function markTvTab(tabId, active) {
+    if (tabId == null) return;
     try {
-      const res = await chrome.runtime.sendMessage({ tvMode: payload.tvMode, ...payload });
-      if (!res || res.ok === false) {
-        throw new Error((res && res.error) || "WolfWeb didn't respond to that TV command.");
-      }
-      return res;
-    } catch (e) {
-      throw new Error((e && e.message) || "Couldn't reach WolfWeb's background service.");
+      const task = (async () => {
+        const local = await chrome.storage.local.get({ tvActiveTabs: {} });
+        const lTabs = local.tvActiveTabs || {};
+        if (active) lTabs[tabId] = Date.now();
+        else delete lTabs[tabId];
+        await chrome.storage.local.set({ tvActiveTabs: lTabs });
+        if (chrome.storage.session) {
+          const sess = await chrome.storage.session.get({ tvTabs: {} });
+          const sTabs = sess.tvTabs || {};
+          if (active) sTabs[tabId] = true;
+          else delete sTabs[tabId];
+          await chrome.storage.session.set({ tvTabs: sTabs });
+        }
+      })();
+      await withTimeout(task, 120);
+    } catch {
+      // Never block channel navigation if storage fails.
     }
   }
 
@@ -556,22 +644,57 @@
 
   async function syncWindowState() {
     try {
-      const res = await sendTvMode({ tvMode: "get-state" });
-      updateFullscreenUI(res.fullscreen);
+      if (!chrome.windows || !chrome.windows.getCurrent) return;
+      const win = await chrome.windows.getCurrent();
+      updateFullscreenUI(win && win.state === "fullscreen");
     } catch (e) {
       console.error("WolfWeb TV state:", e);
     }
   }
 
+  async function savePrevWindowState(windowId, state) {
+    const { tvPrevWindowState } = await chrome.storage.local.get({ tvPrevWindowState: {} });
+    const map = tvPrevWindowState || {};
+    map[windowId] = state === "maximized" ? "maximized" : "normal";
+    await chrome.storage.local.set({ tvPrevWindowState: map });
+  }
+
+  async function takePrevWindowState(windowId) {
+    const { tvPrevWindowState } = await chrome.storage.local.get({ tvPrevWindowState: {} });
+    const map = tvPrevWindowState || {};
+    const prev = map[windowId] || "normal";
+    if (windowId in map) {
+      delete map[windowId];
+      await chrome.storage.local.set({ tvPrevWindowState: map });
+    }
+    return prev;
+  }
+
   async function toggleFullscreen(forceState) {
     const target = typeof forceState === "boolean" ? forceState : !isFullscreen;
     try {
-      const res = await sendTvMode({ tvMode: "set-fullscreen", fullscreen: target });
-      updateFullscreenUI(res.fullscreen);
-      clearError();
-      showStatus(res.fullscreen ? "Full screen on. Press F11 or Esc to leave." : "Exited full screen.");
+      const win = await chrome.windows.getCurrent();
+      let updated = win;
+      if (target) {
+        if (win.state !== "fullscreen") {
+          await savePrevWindowState(win.id, win.state);
+          updated = await chrome.windows.update(win.id, { state: "fullscreen" });
+        }
+      } else {
+        const restore = await takePrevWindowState(win.id);
+        if (win.state === "fullscreen") {
+          updated = await chrome.windows.update(win.id, { state: restore });
+        }
+      }
+      if ((updated.state === "fullscreen") === target) {
+        updateFullscreenUI(updated.state === "fullscreen");
+        clearError();
+        showStatus(updated.state === "fullscreen" ? "Full screen on. Press F11 or Esc to leave." : "Exited full screen.");
+        return;
+      }
+      throw new Error("Window state did not change.");
     } catch {
-      // Fallback to native CEF IDC_FULLSCREEN command if chrome.windows.update isn't supported.
+      // Fallback to native CEF IDC_FULLSCREEN command if chrome.windows.update didn't toggle fullscreen.
       try {
         const res = await fetch("wolfweb://app/api/browser/command?name=fullscreen", { cache: "no-store" });
         const body = await res.json().catch(() => null);
@@ -580,6 +703,7 @@
         }
         updateFullscreenUI(target);
         clearError();
+        showStatus(target ? "Full screen on. Press F11 or Esc to leave." : "Exited full screen.");
       } catch (err) {
         showError(`Couldn't switch full screen: ${err.message}`);
       }
@@ -588,20 +712,49 @@
 
   async function exitTvMode() {
     try {
-      await sendTvMode({ tvMode: "exit" });
+      const currentTab = chrome.tabs && chrome.tabs.getCurrent ? await chrome.tabs.getCurrent().catch(() => null) : null;
+      if (currentTab) await markTvTab(currentTab.id, false);
+      const win = chrome.windows && chrome.windows.getCurrent ? await chrome.windows.getCurrent().catch(() => null) : null;
+      if (win && win.state === "fullscreen") {
+        const restore = await takePrevWindowState(win.id);
+        await chrome.windows.update(win.id, { state: restore }).catch(() => {});
+      }
+      if (currentTab && chrome.tabs.update) {
+        await chrome.tabs.update(currentTab.id, { url: "chrome://newtab/" });
+      } else {
+        window.location.assign(chrome.runtime.getURL("newtab.html"));
+      }
     } catch (e) {
       showError(`Couldn't exit Entertainment Mode: ${e.message}`);
     }
   }
 
   async function launchChannel(channel, newTab = false) {
-    if (!channel) return;
+    if (!channel || !channel.url) return;
+    clearError();
     try {
-      clearError();
-      await sendTvMode({ tvMode: "launch", url: channel.url, newTab });
-      if (newTab) showStatus(`Opened ${channel.name} in a new TV tab.`);
+      const currentTab = chrome.tabs && chrome.tabs.getCurrent ? await chrome.tabs.getCurrent().catch(() => null) : null;
+      const openSeparate = newTab || !!(currentTab && currentTab.pinned);
+      if (openSeparate) {
+        if (chrome.tabs && chrome.tabs.create) {
+          const created = await chrome.tabs.create({ url: channel.url, active: true });
+          if (created && created.id != null) markTvTab(created.id, true);
+        } else {
+          window.open(channel.url, "_blank", "noopener");
+        }
+        showStatus(newTab ? `Opened ${channel.name} in a new TV tab.` : `Opened ${channel.name} (kept pinned tab safe).`);
+        return;
+      }
+      if (currentTab) await markTvTab(currentTab.id, true);
+      window.location.assign(channel.url);
     } catch (e) {
-      showError(`Couldn't open ${channel.name}: ${e.message}`);
+      // Last-resort direct navigation so clicking a channel always does something.
+      try {
+        if (newTab) window.open(channel.url, "_blank", "noopener");
+        else window.location.assign(channel.url);
+      } catch {
+        showError(`Couldn't open ${channel.name}: ${e.message}`);
+      }
     }
   }
 
@@ -639,8 +792,9 @@
     document.documentElement.style.setProperty("--hero-accent-2", ch.color2 || darkerHex(ch.color));
 
     const logo = $("hero-logo");
-    logo.style.background = cardGradient(ch);
-    logo.textContent = ch.mark || ch.name;
+    logo.className = `tv-hero-logo${ch.plate ? " logo-plate" : ""}`;
+    logo.style.background = ch.plate ? "" : cardGradient(ch);
+    logo.replaceChildren(buildLogoContent(ch, "hero-logo-img"));
 
     const access = $("hero-access");
     access.className = `tv-badge badge-${ch.access || "custom"}`;
@@ -656,6 +810,8 @@
     $("hero-fav-icon").textContent = isFav ? "★" : "☆";
     $("hero-fav-label").textContent = isFav ? "Pinned in My Channels" : "Pin to My Channels";
 
+    $("hero-watch").href = ch.url;
+    $("hero-newtab").href = ch.url;
     $("hero-remove").hidden = !ch.custom;
 
     document.querySelectorAll(".channel-card").forEach((el) => {
@@ -684,21 +840,51 @@
     );
   }
 
+  function buildLogoContent(ch, imgClass) {
+    if (ch.logo) {
+      const img = document.createElement("img");
+      img.className = imgClass;
+      img.src = ch.logo;
+      img.alt = "";
+      img.decoding = "async";
+      img.addEventListener("error", () => {
+        const span = document.createElement("span");
+        span.className = "channel-art-text";
+        span.textContent = ch.mark || ch.name;
+        img.replaceWith(span);
+      });
+      return img;
+    }
+    const wrap = document.createElement("span");
+    wrap.className = "channel-custom-logo";
+    if (chrome && chrome.runtime && chrome.runtime.getURL) {
+      const fav = document.createElement("img");
+      const u = new URL(chrome.runtime.getURL("/_favicon/"));
+      u.searchParams.set("pageUrl", ch.url);
+      u.searchParams.set("size", "64");
+      fav.src = u.toString();
+      fav.alt = "";
+      fav.addEventListener("error", () => fav.remove());
+      wrap.appendChild(fav);
+    }
+    const label = document.createElement("span");
+    label.className = "channel-art-text";
+    label.textContent = ch.mark || ch.name;
+    wrap.appendChild(label);
+    return wrap;
+  }
+
   function buildChannelCard(ch) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `channel-card nav-focusable${ch.id === selectedId ? " is-selected" : ""}`;
-    btn.dataset.id = ch.id;
-    btn.setAttribute("aria-label", `${ch.name} — ${ACCESS_LABELS[ch.access] || "Channel"}`);
+    const link = document.createElement("a");
+    link.href = ch.url;
+    link.className = `channel-card nav-focusable${ch.id === selectedId ? " is-selected" : ""}`;
+    link.dataset.id = ch.id;
+    link.setAttribute("aria-label", `${ch.name} — ${ACCESS_LABELS[ch.access] || "Channel"}`);
 
     const art = document.createElement("div");
-    art.className = "channel-art";
-    art.style.background = cardGradient(ch);
-
-    const artText = document.createElement("span");
-    artText.className = "channel-art-text";
-    artText.textContent = ch.mark || ch.name;
-    art.appendChild(artText);
+    art.className = `channel-art${ch.plate ? " channel-logo-plate" : ""}`;
+    if (!ch.plate) art.style.background = cardGradient(ch);
+    art.appendChild(buildLogoContent(ch, "channel-logo-img"));
 
     if (favorites.includes(ch.id)) {
       const star = document.createElement("span");
@@ -729,12 +915,16 @@
     meta.append(badge, host);
 
     body.append(titleRow, meta);
-    btn.append(art, body);
+    link.append(art, body);
 
-    btn.addEventListener("focus", () => updateHero(ch));
-    btn.addEventListener("mouseenter", () => updateHero(ch));
-    btn.addEventListener("click", () => launchChannel(ch, false));
-    return btn;
+    link.addEventListener("focus", () => updateHero(ch));
+    link.addEventListener("mouseenter", () => updateHero(ch));
+    link.addEventListener("click", (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      launchChannel(ch, false);
+    });
+    return link;
   }
 
   function filteredRows() {
@@ -1033,8 +1223,16 @@
   });
   $("error-dismiss").addEventListener("click", clearError);
 
-  $("hero-watch").addEventListener("click", () => launchChannel(findChannel(selectedId), false));
-  $("hero-newtab").addEventListener("click", () => launchChannel(findChannel(selectedId), true));
+  $("hero-watch").addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    launchChannel(findChannel(selectedId), false);
+  });
+  $("hero-newtab").addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    launchChannel(findChannel(selectedId), true);
+  });
   $("hero-fav").addEventListener("click", () => toggleFavorite(selectedId));
   $("hero-remove").addEventListener("click", (e) => openRemoveDialog(findChannel(selectedId), e.currentTarget));
 
@@ -1190,7 +1388,7 @@
 
   // Export catalogue metadata for automated checks if running in a non-browser context.
   if (typeof window !== "undefined") {
-    window.__WOLFWEB_ENTERTAINMENT__ = { BUILTIN_CHANNELS, DEFAULT_FAVORITES, CATEGORIES, isValidChannelUrl };
+    window.__WOLFWEB_ENTERTAINMENT__ = { BUILTIN_CHANNELS, DEFAULT_FAVORITES, CATEGORIES, isValidChannelUrl, launchChannel, toggleFullscreen, exitTvMode };
   }
 
   init();
