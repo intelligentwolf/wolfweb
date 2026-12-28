@@ -26,6 +26,9 @@
         if (s.dataset.feature === "statusBar" && (await WOLFWEB_ENGINE.nativeStatusBar())) await WOLFWEB_ENGINE.setStatusBar(on);
         // And the bookmarks bar's icons-only look (only an engine that has it shows this switch).
         if (s.dataset.feature === "bookmarkIcons") await WOLFWEB_ENGINE.setBookmarkIcons(on);
+        // And the right-hand toolbar buttons for WolfNews and WolfWeb TV.
+        if (s.dataset.feature === "dailyButton" && (await WOLFWEB_ENGINE.nativeToolbarButtons())) await WOLFWEB_ENGINE.setDailyButton(on);
+        if (s.dataset.feature === "entertainmentButton" && (await WOLFWEB_ENGINE.nativeToolbarButtons())) await WOLFWEB_ENGINE.setTvButton(on);
         await render();
         const name = document.getElementById(`l-${s.dataset.feature}`).textContent;
         statusEl.textContent = `${name} ${on ? "on" : "off"}.`;

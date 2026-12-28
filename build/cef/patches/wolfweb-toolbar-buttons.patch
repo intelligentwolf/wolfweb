@@ -1,0 +1,223 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc	2026-11-09 07:34:54.405504136 +0000
++++ b/chrome/browser/ui/browser_ui_prefs.cc	2026-12-28 09:00:00.000000000 +0000
+@@ -249,6 +249,11 @@
+   // chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc; WolfWeb's settings
+   // page sets it). Off by default.
+   registry->RegisterBooleanPref("wolfweb.bookmarks_icons_only", false);
++  // WolfWeb: right-hand toolbar buttons for WolfNews (daily.html) and
++  // WolfWeb TV (entertainment.html) in chrome/browser/ui/views/toolbar/
++  // toolbar_view.cc; WolfWeb's settings page sets them. On by default.
++  registry->RegisterBooleanPref("wolfweb.daily_button", true);
++  registry->RegisterBooleanPref("wolfweb.tv_button", true);
+ 
+   registry->RegisterDictionaryPref(prefs::kHttpsUpgradeFallbacks);
+   registry->RegisterDictionaryPref(prefs::kHttpsUpgradeNavigations);
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc	2026-11-03 12:59:00.000000000 +0000
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc	2026-12-28 09:00:00.000000000 +0000
+@@ -60,6 +60,8 @@
+ #include "chrome/browser/ui/intent_picker_tab_helper.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/omnibox/omnibox_view.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/page_action/page_action_properties_provider.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+@@ -148,6 +150,7 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/theme_provider.h"
++#include "ui/base/models/image_model.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/base/window_open_disposition_utils.h"
+@@ -176,6 +179,7 @@
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/tooltip_manager.h"
+ #include "ui/views/widget/widget.h"
++#include "url/gurl.h"
+ 
+ #if defined(USE_AURA)
+ #include <array>
+@@ -265,6 +269,163 @@
+                             LayoutConstant::kToolbarButtonRefreshExpandedMargin)
+                       : kBrowserAppMenuRefreshCollapsedMargin));
+ }
++
++// WolfWeb: right-hand toolbar shortcut buttons for WolfNews and WolfWeb TV so
++// they stay visible with distinct icons and text labels outside the bookmarks
++// bar. Prefs are registered in chrome/browser/ui/browser_ui_prefs.cc and
++// controlled by WolfWeb's settings page (src/actions.rs).
++constexpr char kWolfWebDailyPref[] = "wolfweb.daily_button";
++constexpr char kWolfWebTvPref[] = "wolfweb.tv_button";
++constexpr char kWolfWebDailyUrl[] =
++    "chrome-extension://fhmfanjkjkjnbognbfdiegdineklmkjm/daily.html";
++constexpr char kWolfWebTvUrl[] =
++    "chrome-extension://fhmfanjkjkjnbognbfdiegdineklmkjm/entertainment.html";
++
++class WolfWebModeIconSource : public gfx::CanvasImageSource {
++ public:
++  enum class Kind { kNews, kTv };
++
++  explicit WolfWebModeIconSource(Kind kind)
++      : gfx::CanvasImageSource(gfx::Size(16, 16)), kind_(kind) {}
++  WolfWebModeIconSource(const WolfWebModeIconSource&) = delete;
++  WolfWebModeIconSource& operator=(const WolfWebModeIconSource&) = delete;
++  ~WolfWebModeIconSource() override = default;
++
++  void Draw(gfx::Canvas* canvas) override {
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setStyle(cc::PaintFlags::kFill_Style);
++
++    if (kind_ == Kind::kNews) {
++      // Folded back sheet edge (#CBD5E1).
++      flags.setColor(SkColorSetRGB(0xCB, 0xD5, 0xE1));
++      canvas->DrawRoundRect(gfx::RectF(2.5f, 3.5f, 12.0f, 10.5f), 1.5f, flags);
++      // Front ivory sheet (#F8FAFC) with slate outline (#475569).
++      flags.setColor(SkColorSetRGB(0xF8, 0xFA, 0xFC));
++      canvas->DrawRoundRect(gfx::RectF(1.0f, 2.0f, 12.0f, 11.5f), 1.5f, flags);
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1.0f);
++      flags.setColor(SkColorSetRGB(0x47, 0x55, 0x69));
++      canvas->DrawRoundRect(gfx::RectF(1.0f, 2.0f, 12.0f, 11.5f), 1.5f, flags);
++      // Royal-blue masthead (#1D4ED8).
++      flags.setStyle(cc::PaintFlags::kFill_Style);
++      flags.setColor(SkColorSetRGB(0x1D, 0x4E, 0xD8));
++      canvas->DrawRoundRect(gfx::RectF(2.5f, 3.5f, 9.0f, 2.4f), 0.6f, flags);
++      // Photo block (#3B82F6).
++      flags.setColor(SkColorSetRGB(0x3B, 0x82, 0xF6));
++      canvas->DrawRoundRect(gfx::RectF(2.5f, 7.1f, 4.0f, 4.5f), 0.5f, flags);
++      // Article lines (#1E293B).
++      flags.setColor(SkColorSetRGB(0x1E, 0x29, 0x3B));
++      canvas->DrawRoundRect(gfx::RectF(7.4f, 7.3f, 4.1f, 1.0f), 0.3f, flags);
++      canvas->DrawRoundRect(gfx::RectF(7.4f, 9.0f, 4.1f, 1.0f), 0.3f, flags);
++      canvas->DrawRoundRect(gfx::RectF(7.4f, 10.7f, 3.1f, 1.0f), 0.3f, flags);
++      return;
++    }
++
++    // WolfWeb TV: widescreen monitor, stand, crimson screen, white play mark.
++    flags.setColor(SkColorSetRGB(0x52, 0x52, 0x5B));
++    canvas->DrawRoundRect(gfx::RectF(6.5f, 11.8f, 3.0f, 1.8f), 0.3f, flags);
++    flags.setColor(SkColorSetRGB(0x3F, 0x3F, 0x46));
++    canvas->DrawRoundRect(gfx::RectF(4.5f, 13.1f, 7.0f, 1.5f), 0.7f, flags);
++    flags.setColor(SkColorSetRGB(0x18, 0x18, 0x1B));
++    canvas->DrawRoundRect(gfx::RectF(1.0f, 2.0f, 14.0f, 10.2f), 2.0f, flags);
++    flags.setStyle(cc::PaintFlags::kStroke_Style);
++    flags.setStrokeWidth(0.8f);
++    flags.setColor(SkColorSetRGB(0x71, 0x71, 0x7A));
++    canvas->DrawRoundRect(gfx::RectF(1.0f, 2.0f, 14.0f, 10.2f), 2.0f, flags);
++    flags.setStyle(cc::PaintFlags::kFill_Style);
++    flags.setColor(SkColorSetRGB(0xDC, 0x26, 0x26));
++    canvas->DrawRoundRect(gfx::RectF(2.2f, 3.2f, 11.6f, 7.8f), 1.0f, flags);
++    flags.setColor(SK_ColorWHITE);
++    const SkPath play = SkPath::Polygon(
++        {
++            SkPoint{6.4f, 4.9f},
++            SkPoint{6.4f, 9.3f},
++            SkPoint{10.6f, 7.1f},
++        },
++        /*isClosed=*/true);
++    canvas->DrawPath(play, flags);
++  }
++
++ private:
++  const Kind kind_;
++};
++
++class WolfWebModeButton : public ToolbarButton {
++  METADATA_HEADER(WolfWebModeButton, ToolbarButton)
++
++ public:
++  WolfWebModeButton(BrowserWindowInterface* browser,
++                    const char* pref_name,
++                    const std::u16string& label,
++                    const std::u16string& tooltip,
++                    const GURL& url,
++                    WolfWebModeIconSource::Kind kind)
++      : ToolbarButton(base::BindRepeating(&WolfWebModeButton::OnPressed,
++                                          base::Unretained(this))),
++        browser_(browser),
++        label_(label),
++        url_(url) {
++    SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    SetImageLabelSpacing(6);
++    const gfx::ImageSkia icon =
++        gfx::CanvasImageSource::MakeImageSkia<WolfWebModeIconSource>(kind);
++    SetImageModel(views::Button::STATE_NORMAL,
++                  ui::ImageModel::FromImageSkia(icon));
++    SetImageModel(views::Button::STATE_HOVERED,
++                  ui::ImageModel::FromImageSkia(icon));
++    SetImageModel(views::Button::STATE_PRESSED,
++                  ui::ImageModel::FromImageSkia(icon));
++    SetTooltipText(tooltip);
++    GetViewAccessibility().SetName(tooltip);
++    SetHighlight(label_, std::nullopt);
++    SetProperty(views::kMarginsKey, gfx::Insets::VH(0, 2));
++    SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
++
++    visible_pref_.Init(
++        pref_name, browser_->GetProfile()->GetPrefs(),
++        base::BindRepeating(&WolfWebModeButton::UpdateVisibility,
++                            base::Unretained(this)));
++    UpdateVisibility();
++  }
++
++  WolfWebModeButton(const WolfWebModeButton&) = delete;
++  WolfWebModeButton& operator=(const WolfWebModeButton&) = delete;
++  ~WolfWebModeButton() override = default;
++
++  void OnThemeChanged() override {
++    ToolbarButton::OnThemeChanged();
++    SetHighlight(label_, std::nullopt);
++  }
++
++ private:
++  void OnPressed(const ui::Event& event) {
++    const WindowOpenDisposition disposition =
++        ui::DispositionFromEventFlags(event.flags());
++    if (disposition == WindowOpenDisposition::CURRENT_TAB) {
++      ShowSingletonTabOverwritingNTP(browser_, url_);
++      return;
++    }
++    NavigateParams params(browser_, url_, ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++    params.disposition = disposition;
++    Navigate(&params);
++  }
++
++  void UpdateVisibility() {
++    SetVisible(visible_pref_.GetValue());
++    if (parent()) {
++      parent()->InvalidateLayout();
++    }
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  const std::u16string label_;
++  const GURL url_;
++  BooleanPrefMember visible_pref_;
++};
++
++BEGIN_METADATA(WolfWebModeButton)
++END_METADATA
+ 
+ }  // namespace
+ 
+@@ -639,6 +800,17 @@
+     avatar_->SetVisible(show_avatar_toolbar_button && BUTTON_VISIBLE(kAvatar));
+   }
+ 
++  // WolfWeb: distinct WolfNews and WolfWeb TV pill buttons on the right-hand
++  // side of the toolbar, just left of the overflow / app menu buttons.
++  AddChildView(std::make_unique<WolfWebModeButton>(
++      browser_, kWolfWebDailyPref, u"WolfNews",
++      u"WolfNews — The WolfWeb Daily newspaper", GURL(kWolfWebDailyUrl),
++      WolfWebModeIconSource::Kind::kNews));
++  AddChildView(std::make_unique<WolfWebModeButton>(
++      browser_, kWolfWebTvPref, u"WolfWeb TV",
++      u"WolfWeb TV — Entertainment mode launcher", GURL(kWolfWebTvUrl),
++      WolfWebModeIconSource::Kind::kTv));
++
+   // Only manage the overflow button when there are at least some views
+   // controls. If there aren't any, the WebUIToolbarWebView will handle all
+   // layout and overflow itself, in Javascript.

@@ -6,7 +6,7 @@ importScripts("features.js", "engine.js", "menubar.js", "pinned.js");
 WOLFWEB_PINNED.listen();
 WOLFWEB_PINNED.restore().catch((e) => console.error("WolfWeb pinned tabs:", e));
 
-// Menu bar and 📰 Daily button on the bookmarks bar, kept in step with WolfWeb settings.
+// Menu bar on the bookmarks bar (for engines without the built-in menu bar), kept in step with WolfWeb settings.
 const syncMenuBar = () => WOLFWEB_MENUBAR.sync().catch((e) => console.error("WolfWeb menu bar:", e));
 chrome.runtime.onStartup.addListener(syncMenuBar);
 chrome.runtime.onInstalled.addListener(syncMenuBar);
@@ -60,6 +60,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
   } else if (msg.statusBar === "settings") {
     chrome.tabs.create({ url: chrome.runtime.getURL("settings.html"), index: sender.tab.index + 1 });
+  } else if (msg.statusBar === "wolfnews") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("daily.html"), index: sender.tab.index + 1 });
+  } else if (msg.statusBar === "wolfweb-tv") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("entertainment.html"), index: sender.tab.index + 1 });
   }
 });
 

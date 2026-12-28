@@ -1,5 +1,7 @@
-// WolfWeb's menu bar on the bookmarks bar: File, Edit, View, Bookmarks, Tools, Window, Help folders (and 📰 Daily)
-// at its start, for engines without the built-in menu bar (engine.js; with it, only the Daily button is put here).
+// WolfWeb's menu bar on the bookmarks bar: File, Edit, View, Bookmarks, Tools, Window, Help folders
+// at its start, for engines without the built-in menu bar (engine.js). WolfNews and WolfWeb TV live on the
+// right-hand side of the main toolbar (wolfweb-toolbar-buttons.patch), or in the status bar fallback on stock CEF,
+// never on the bookmarks bar.
 // Items are chrome-extension://<WolfWeb>/do.html#… addresses that WolfWeb's Rust side runs instead of navigating
 // (src/menu.rs; commands: src/actions.rs chrome_command).
 /* global WOLFWEB_FEATURES, WOLFWEB_ENGINE */
@@ -30,7 +32,7 @@ const WOLFWEB_MENUBAR = (() => {
       page("Bring your bookmarks from another browser", "import.html"),
     ] },
     { title: "Tools", items: [
-      page("📰 Your newspaper", "daily.html"), page("📺 Entertainment mode", "entertainment.html"), cmd("Downloads  (Ctrl+J)", "downloads"), cmd("History  (Ctrl+H)", "history"),
+      page("WolfNews (your newspaper)", "daily.html"), page("WolfWeb TV (Entertainment mode)", "entertainment.html"), cmd("Downloads  (Ctrl+J)", "downloads"), cmd("History  (Ctrl+H)", "history"),
       cmd("Passwords", "passwords"), cmd("Extensions", "extensions"), open("Get extensions (Chrome Web Store)", "https://chromewebstore.google.com/category/extensions"),
       page("Command chains", "chains.html"), cmd("Task manager  (Shift+Esc)", "task-manager"), cmd("Developer tools  (Ctrl+Shift+I)", "dev-tools"),
       cmd("Clear browsing data…  (Ctrl+Shift+Del)", "clear-browsing-data"), page("WolfWeb settings", "settings.html"), cmd("All settings", "settings"),
@@ -44,9 +46,10 @@ const WOLFWEB_MENUBAR = (() => {
       open("♥ Sponsor WolfWeb", "https://github.com/sponsors/intelligentwolf"), cmd("About WolfWeb", "about"),
     ] },
   ];
-  // Straight to the page (no menu address), so each button shows its icon once opened.
-  const DAILY = { title: "📰 Daily", url: chrome.runtime.getURL("daily.html") };
-  const ENTERTAINMENT = { title: "📺 Entertainment", url: chrome.runtime.getURL("entertainment.html") };
+  const LEGACY_BUTTON_URLS = new Set([
+    chrome.runtime.getURL("daily.html"),
+    chrome.runtime.getURL("entertainment.html"),
+  ]);
 
   async function barId() {
     const [root] = await chrome.bookmarks.getTree();
@@ -54,10 +57,17 @@ const WOLFWEB_MENUBAR = (() => {
     return bar.id;
   }
 
-  /** Remove what WolfWeb made earlier (ids kept in storage). */
+  /** Remove what WolfWeb made earlier (ids kept in storage) plus any legacy WolfNews/WolfWeb TV bar bookmarks. */
   async function removeOurs() {
     const { menuBarIds } = await chrome.storage.local.get({ menuBarIds: [] });
     for (const id of menuBarIds) await chrome.bookmarks.removeTree(id).catch(() => {});
+    const parentId = await barId();
+    const children = await chrome.bookmarks.getChildren(parentId).catch(() => []);
+    for (const child of children) {
+      if (child.url && LEGACY_BUTTON_URLS.has(child.url)) {
+        await chrome.bookmarks.remove(child.id).catch(() => {});
+      }
+    }
     await chrome.storage.local.set({ menuBarIds: [] });
   }
 
@@ -68,14 +78,14 @@ const WOLFWEB_MENUBAR = (() => {
     return found.length === menuBarIds.length;
   }
 
-  /** Make the menus and/or the Daily and Entertainment buttons match the switches. Rebuilds all so their order stays right. */
+  /** Make the bookmarks-bar menus match the switch (and clear legacy Daily/Entertainment bar bookmarks). */
   async function sync() {
     const f = await WOLFWEB_FEATURES.get();
     // The built-in menu bar replaces the bookmarks-bar menus (its own switch is the same "Menu bar" setting).
     const menus = f.menuBar && !(await WOLFWEB_ENGINE.nativeMenuBar());
-    const want = (menus ? MENUS.length : 0) + (f.dailyButton ? 1 : 0) + (f.entertainmentButton ? 1 : 0);
+    const want = menus ? MENUS.length : 0;
     const { menuBarIds, menuBarShape } = await chrome.storage.local.get({ menuBarIds: [], menuBarShape: "" });
-    const shape = `${menus}-${f.dailyButton}-${f.entertainmentButton}-v3`;
+    const shape = `${menus}-v4`;
     if (menuBarIds.length === want && menuBarShape === shape && (want === 0 || (await ourItemsStillThere()))) return;
     await removeOurs();
     const parentId = await barId();
@@ -87,14 +97,6 @@ const WOLFWEB_MENUBAR = (() => {
         ids.push(folder.id);
         for (const item of m.items) await chrome.bookmarks.create({ parentId: folder.id, ...item });
       }
-    }
-    if (f.dailyButton) {
-      const d = await chrome.bookmarks.create({ parentId, index: index++, ...DAILY });
-      ids.push(d.id);
-    }
-    if (f.entertainmentButton) {
-      const e = await chrome.bookmarks.create({ parentId, index: index++, ...ENTERTAINMENT });
-      ids.push(e.id);
     }
     await chrome.storage.local.set({ menuBarIds: ids, menuBarShape: shape });
   }

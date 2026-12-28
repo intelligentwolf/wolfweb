@@ -191,7 +191,7 @@ diff -ruN a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl
 diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc
 --- a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc	1970-01-01 01:00:00.000000000 +0100
 +++ b/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc	2026-11-03 17:32:05.760160086 +0000
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,291 @@
 +// Copyright 2026 IntelligentWolf Ltd. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -335,7 +335,8 @@ diff -ruN a/chrome/browser/ui/views/frame/wolfweb_menu_bar.cc b/chrome/browser/u
 +        {nullptr},
 +        {u"Bring your bookmarks from another browser", 0, "import.html"}}},
 +      {u"Tools",
-+       {{u"Your newspaper", 0, "daily.html"},
++       {{u"WolfNews (your newspaper)", 0, "daily.html"},
++        {u"WolfWeb TV (Entertainment mode)", 0, "entertainment.html"},
 +        {u"Downloads", IDC_SHOW_DOWNLOADS},
 +        {u"History", IDC_SHOW_HISTORY},
 +        {u"Passwords", IDC_SHOW_PASSWORD_MANAGER},

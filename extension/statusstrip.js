@@ -71,6 +71,22 @@
     const at = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null;
     chrome.tabs.create({ windowId, url: chrome.runtime.getURL("settings.html"), ...(at ? { index: at.index + 1 } : {}) });
   });
+  async function openModePage(path) {
+    const at = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    chrome.tabs.create({ windowId, url: chrome.runtime.getURL(path), ...(at ? { index: at.index + 1 } : {}) });
+  }
+  $("open-wolfnews").addEventListener("click", () => openModePage("daily.html").catch(() => {}));
+  $("open-wolfweb-tv").addEventListener("click", () => openModePage("entertainment.html").catch(() => {}));
+
+  async function syncModeButtons() {
+    const { engine, features } = await chrome.storage.local.get({ engine: {}, features: {} });
+    const hasNative = !!(engine && engine.nativeToolbarButtons);
+    const showNews = !hasNative && (features || {}).dailyButton !== false;
+    const showTv = !hasNative && (features || {}).entertainmentButton !== false;
+    $("open-wolfnews").hidden = !showNews;
+    $("open-wolfweb-tv").hidden = !showTv;
+    $("mode-btns").hidden = !showNews && !showTv;
+  }
 
   chrome.tabs.onActivated.addListener((info) => {
     if (info.windowId === windowId) follow();
@@ -92,7 +108,12 @@
     if (!engine || engine.nativeStatusBar !== true) chrome.storage.local.set({ engine: { ...(engine || {}), nativeStatusBar: true } });
   });
 
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.engine || changes.features)) syncModeButtons().catch(() => {});
+  });
+
   tick();
   setInterval(tick, 15000);
+  syncModeButtons().catch(() => {});
   follow();
 })();

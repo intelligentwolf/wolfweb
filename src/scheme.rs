@@ -73,7 +73,17 @@ enum Thread {
 fn thread_for(cmd: &str) -> Option<Thread> {
     if crate::import::is_api_command(cmd) || cmd == "wolfmail/open" || cmd == "chrome-theme/image" || cmd.starts_with("default-browser/") {
         Some(Thread::Blocking)
-    } else if cmd == "browser/command" || cmd == "pdf/save" || cmd == "engine/features" || cmd == "menu-bar/set" || cmd == "status-bar/set" || cmd == "bookmark-icons/set" || cmd == "chrome-theme" || cmd == "languages/region" {
+    } else if cmd == "browser/command"
+        || cmd == "pdf/save"
+        || cmd == "engine/features"
+        || cmd == "menu-bar/set"
+        || cmd == "status-bar/set"
+        || cmd == "bookmark-icons/set"
+        || cmd == "daily-button/set"
+        || cmd == "tv-button/set"
+        || cmd == "chrome-theme"
+        || cmd == "languages/region"
+    {
         Some(Thread::Ui)
     } else {
         None
@@ -407,6 +417,24 @@ mod tests {
         }
         match route("wolfweb://app/api/wolfmail/open", "GET", &ours) {
             Route::Deferred { thread, .. } => assert_eq!(thread, Thread::Blocking),
+            Route::Ready(_) => panic!("expected a deferred route"),
+        }
+        assert_eq!(status(route("wolfweb://app/api/daily-button/set?on=0", "GET", "https://evil.example/")), 403);
+        assert_eq!(status(route("wolfweb://app/api/tv-button/set?on=1", "GET", "https://evil.example/")), 403);
+        match route("wolfweb://app/api/daily-button/set?on=0", "GET", &ours) {
+            Route::Deferred { cmd, params, thread } => {
+                assert_eq!(cmd, "daily-button/set");
+                assert_eq!(param(&params, "on"), Some("0"));
+                assert_eq!(thread, Thread::Ui);
+            }
+            Route::Ready(_) => panic!("expected a deferred route"),
+        }
+        match route("wolfweb://app/api/tv-button/set?on=1", "GET", &ours) {
+            Route::Deferred { cmd, params, thread } => {
+                assert_eq!(cmd, "tv-button/set");
+                assert_eq!(param(&params, "on"), Some("1"));
+                assert_eq!(thread, Thread::Ui);
+            }
             Route::Ready(_) => panic!("expected a deferred route"),
         }
     }

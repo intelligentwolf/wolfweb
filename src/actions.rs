@@ -99,6 +99,7 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
                 "nativeMenuBar": has_native_menu_bar(&context),
                 "nativeStatusBar": has_native_status_bar(&context),
                 "nativeBookmarkIcons": has_native_bookmark_icons(&context),
+                "nativeToolbarButtons": has_native_toolbar_buttons(&context),
             }))
         }
         "menu-bar/set" => {
@@ -152,6 +153,12 @@ pub fn api(cmd: &str, params: &Params) -> Reply {
                 Reply::error(500, "WolfWeb couldn't change how bookmarks show.")
             }
         }
+        "daily-button/set" => {
+            set_toolbar_button_pref(params, DAILY_BUTTON_PREF, "WolfWeb couldn't change the WolfNews button setting.")
+        }
+        "tv-button/set" => {
+            set_toolbar_button_pref(params, TV_BUTTON_PREF, "WolfWeb couldn't change the WolfWeb TV button setting.")
+        }
         // Blocking thread.
         "default-browser/status" => match crate::default_browser::is_default() {
             Ok(is_default) => Reply::json(&json!({ "ok": true, "isDefault": is_default })),
@@ -182,6 +189,32 @@ pub const STATUS_BAR_PREF: &str = "wolfweb.status_bar";
 /// browser_ui_prefs.cc RegisterBrowserUserPrefs).
 pub const BOOKMARK_ICONS_PREF: &str = "wolfweb.bookmarks_icons_only";
 
+/// The profile preference WolfWeb's own engine adds for the right-hand WolfNews toolbar button
+/// (build/cef/patches/wolfweb-toolbar-buttons.patch, registered in browser_ui_prefs.cc RegisterBrowserUserPrefs).
+pub const DAILY_BUTTON_PREF: &str = "wolfweb.daily_button";
+
+/// The profile preference WolfWeb's own engine adds for the right-hand WolfWeb TV toolbar button
+/// (build/cef/patches/wolfweb-toolbar-buttons.patch, registered in browser_ui_prefs.cc RegisterBrowserUserPrefs).
+pub const TV_BUTTON_PREF: &str = "wolfweb.tv_button";
+
+fn set_toolbar_button_pref(params: &Params, pref: &str, err_msg: &'static str) -> Reply {
+    let on = param(params, "on") == Some("1");
+    let Some(context) = profile_context() else {
+        return Reply::error(409, "Open a WolfWeb window first.");
+    };
+    if !has_native_toolbar_buttons(&context) {
+        return Reply::error(409, "This WolfWeb's engine has no built-in toolbar buttons.");
+    }
+    let Some(value) = crate::defaults::bool_value(on) else {
+        return Reply::error(500, "Couldn't make the setting.");
+    };
+    if crate::defaults::set_preference(&context, pref, value) {
+        Reply::json(&json!({ "ok": true }))
+    } else {
+        Reply::error(500, err_msg)
+    }
+}
+
 /// The profile's request context, from any open browser (it's initialized by then; cef_browser.h GetRequestContext).
 fn profile_context() -> Option<RequestContext> {
     crate::tabs::focused_browser().and_then(|b| b.host()).and_then(|h| h.request_context())
@@ -202,6 +235,12 @@ fn has_native_status_bar(context: &RequestContext) -> bool {
 /// Can this engine show bookmarks as icons only? Only an engine built with the patch registers its preference.
 fn has_native_bookmark_icons(context: &RequestContext) -> bool {
     context.has_preference(Some(&CefString::from(BOOKMARK_ICONS_PREF))) != 0
+}
+
+/// Does this engine have WolfWeb's built-in right-hand WolfNews and WolfWeb TV toolbar buttons?
+fn has_native_toolbar_buttons(context: &RequestContext) -> bool {
+    context.has_preference(Some(&CefString::from(DAILY_BUTTON_PREF))) != 0
+        && context.has_preference(Some(&CefString::from(TV_BUTTON_PREF))) != 0
 }
 
 /// Start WolfMail where its installers put it.

@@ -10,9 +10,10 @@ they do in Chrome. It wears WolfMail's colours and type, and keeps everything on
 
 ## What you get
 
-- **Menu bar and status bar** — File, Edit, View, Bookmarks, Tools, Window and Help along the top (with a 📰 Daily
-  button), and a status bar along the bottom of web pages (load time, reading time, zoom, clock). Everything starts
-  switched on; WolfWeb settings turns things off.
+- **Menu bar, toolbar buttons and status bar** — File, Edit, View, Bookmarks, Tools, Window and Help along the top,
+  distinct **WolfNews** and **WolfWeb TV** icon+text pill buttons on the right-hand side of the main toolbar (outside
+  the bookmarks bar), and a status bar along the bottom of web pages (load time, reading time, zoom, clock). Everything
+  starts switched on; WolfWeb settings turns things off.
 - **Chrome extensions** — install anything from the [Chrome Web Store](https://chromewebstore.google.com/) with
   “Add to Chrome”; extension buttons and popups sit in the toolbar.
 - **Google search** from the address bar and from WolfWeb's new-tab page, with your most-visited sites below it.

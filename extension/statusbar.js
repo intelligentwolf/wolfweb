@@ -46,11 +46,28 @@
         button:hover { background: rgba(196, 30, 30, 0.14); }
         button:focus-visible { outline: 2px solid #c41e1e; }
         .zoom { display: inline-flex; align-items: center; gap: 2px; }
+        .mode-btns { display: inline-flex; align-items: center; gap: 6px; }
+        .mode-btns[hidden], .mode-btn[hidden] { display: none; }
+        .mode-btn { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+          border: 1px solid rgba(45, 27, 45, 0.22); background: rgba(255, 255, 255, 0.55); font-weight: 500; }
+        @media (prefers-color-scheme: dark) { .mode-btn { border-color: rgba(224, 230, 230, 0.22); background: rgba(255, 255, 255, 0.08); } }
+        .mode-btn img { display: block; width: 14px; height: 14px; }
         .sep { opacity: 0.35; }
         @media print { :host { display: none; } }
       </style>
       <div class="bar" role="status" aria-label="WolfWeb status bar">
         <span class="grow" data-part="page"></span>
+        <span class="mode-btns" data-part="mode-btns" hidden>
+          <button class="mode-btn" data-act="wolfnews" aria-label="Open WolfNews">
+            <img src="${chrome.runtime.getURL("icons/wolfnews-32.png")}" alt="" width="14" height="14">
+            <span>WolfNews</span>
+          </button>
+          <button class="mode-btn" data-act="wolfweb-tv" aria-label="Open WolfWeb TV">
+            <img src="${chrome.runtime.getURL("icons/entertainment-32.png")}" alt="" width="14" height="14">
+            <span>WolfWeb TV</span>
+          </button>
+          <span class="sep" aria-hidden="true">|</span>
+        </span>
         <span class="zoom">
           <button data-act="zoom-out" aria-label="Zoom out">−</button>
           <button data-act="zoom-reset" data-part="zoom" aria-label="Reset zoom">100%</button>
@@ -65,6 +82,9 @@
       page: root.querySelector('[data-part="page"]'),
       zoom: root.querySelector('[data-part="zoom"]'),
       clock: root.querySelector('[data-part="clock"]'),
+      modeBtns: root.querySelector('[data-part="mode-btns"]'),
+      wolfnews: root.querySelector('[data-act="wolfnews"]'),
+      wolfwebTv: root.querySelector('[data-act="wolfweb-tv"]'),
     };
     root.addEventListener("click", async (e) => {
       const act = e.target.closest("[data-act]")?.dataset.act;
@@ -81,6 +101,7 @@
     document.documentElement.style.setProperty("padding-bottom", `${HEIGHT}px`, "important");
     fillPage();
     tick();
+    syncModeButtons().catch(() => {});
     clockTimer = setInterval(tick, 15000);
     chrome.runtime.sendMessage({ statusBar: "zoom-get" }).then(showZoom).catch(() => {});
   }
@@ -114,9 +135,21 @@
     if (msg && typeof msg.zoomChanged === "number") showZoom({ zoom: msg.zoomChanged });
   });
 
+  async function syncModeButtons() {
+    if (!parts || !parts.modeBtns) return;
+    const { engine, features } = await chrome.storage.local.get({ engine: {}, features: {} });
+    const hasNative = !!(engine && engine.nativeToolbarButtons);
+    const showNews = !hasNative && (features || {}).dailyButton !== false;
+    const showTv = !hasNative && (features || {}).entertainmentButton !== false;
+    parts.wolfnews.hidden = !showNews;
+    parts.wolfwebTv.hidden = !showTv;
+    parts.modeBtns.hidden = !showNews && !showTv;
+  }
+
   async function apply() {
     const on = await wanted();
     if (on && !host) build();
+    else if (on && host) await syncModeButtons();
     else if (!on) remove();
   }
 
